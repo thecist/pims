@@ -1,0 +1,72 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { ApiError, forbidden, unauthenticated } from './errors.js';
+
+export const permissions = ['tables:read', 'tables:write', 'grants:manage'];
+const digest = (token) => createHash('sha256').update(token).digest();
+
+export function verifier(config) {
+  const { issuer, jwksUrl, audience } = config.identity;
+  const keys = createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: 4000 });
+  return async (token) => {
+    try {
+      const { payload } = await jwtVerify(token, keys, {
+        issuer,
+        audience,
+        algorithms: ['RS256'],
+        requiredClaims: ['exp', 'sub']
+      });
+      if (typeof payload.sub !== 'string' || !payload.sub.trim() || payload.sub.length > 255) {
+        throw new Error('Invalid subject');
+      }
+      return payload;
+    } catch (error) {
+      if (error.code === 'ERR_JWKS_TIMEOUT' || (error instanceof TypeError && error.cause)) {
+        throw new ApiError(503, 'temporarily_unavailable', 'The configured issuer is unavailable.');
+      }
+      throw new ApiError(
+        400,
+        'invalid_grant',
+        'The external token could not be verified for this host.'
+      );
+    }
+  };
+}
+
+export async function exchange(store, verify, input) {
+  const scopes = [...new Set((input.scope ?? 'tables:read').trim().split(/\s+/))];
+  if (scopes.some((scope) => !permissions.includes(scope))) {
+    throw new ApiError(400, 'invalid_scope', 'Unknown PIMS scope.');
+  }
+  const claims = await verify(input.subject_token);
+  const now = Math.floor(Date.now() / 1000);
+  const ttl = Math.min(900, Math.floor(claims.exp) - now);
+  if (ttl <= 0) throw new ApiError(400, 'invalid_grant', 'The external token has expired.');
+  const token = randomBytes(32).toString('base64url');
+  await store.newSession({
+    digest: digest(token),
+    issuer: claims.iss,
+    subject: claims.sub,
+    scopes,
+    tableId: input.resource?.slice('urn:pims:table:'.length).toLowerCase() ?? null,
+    expires: new Date((now + ttl) * 1000)
+  });
+  return {
+    access_token: token,
+    issued_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+    token_type: 'Bearer',
+    expires_in: ttl,
+    scope: scopes.join(' ')
+  };
+}
+
+export function authorize(store, scope) {
+  return async (request) => {
+    const match = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.authorization ?? '');
+    if (!match) throw unauthenticated();
+    const session = await store.session(digest(match[1]));
+    if (!session) throw unauthenticated();
+    if (!session.scopes.includes(scope)) throw forbidden();
+    request.principal = session;
+  };
+}

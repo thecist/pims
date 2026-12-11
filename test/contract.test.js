@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { generateKeyPair, exportJWK, SignJWT } from 'jose';
+import { buildApp } from '../host/app.js';
+import { exchange, verifier } from '../host/auth.js';
+
+test('public docs and checked-in OpenAPI agree with the running host', async (t) => {
+  const app = await buildApp(
+    { identity: { jwksUrl: 'https://issuer.example/keys' }, rendererOrigins: [] },
+    {}
+  );
+  t.after(() => app.close());
+  const docs = await app.inject('/docs');
+  assert.match(docs.body, /Sign in and read Inventory/);
+  const spec = (await app.inject('/openapi.json')).json();
+  const committed = JSON.parse(await readFile(new URL('../docs/openapi.json', import.meta.url)));
+  assert.deepEqual(spec, committed);
+  assert.equal(spec.openapi, '3.1.0');
+  const token = spec.paths['/v1/token'].post;
+  assert.deepEqual(token.security, []);
+  assert.ok(token.requestBody.content['application/x-www-form-urlencoded']);
+  assert.ok(spec.paths['/v1/tables/{tableId}/rows/{rowId}'].patch);
+  assert.ok(spec.components.schemas.Manifest);
+  for (const match of JSON.stringify(spec).matchAll(/"\$ref":"#\/components\/schemas\/([^"]+)"/g)) {
+    assert.ok(spec.components.schemas[match[1]], 'Missing schema ' + match[1]);
+  }
+  assert.equal((await app.inject('/v1/tables')).statusCode, 401);
+});
+
+test('exchange checks the external issuer, signature, audience, expiry and operation scope', async (t) => {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const key = { ...(await exportJWK(publicKey)), kid: 'fixture', alg: 'RS256' };
+  const jwks = createServer((_req, res) =>
+    res.setHeader('Content-Type', 'application/json').end(JSON.stringify({ keys: [key] }))
+  );
+  await new Promise((resolve) => jwks.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => jwks.close(resolve)));
+  const issuer = 'https://issuer.example';
+  const verify = verifier({
+    identity: { issuer, audience: 'pims', jwksUrl: 'http://127.0.0.1:' + jwks.address().port }
+  });
+  const now = Math.floor(Date.now() / 1000);
+  const sign = (aud, exp, iss = issuer, signingKey = privateKey) =>
+    new SignJWT({})
+      .setSubject('reader')
+      .setIssuer(iss)
+      .setAudience(aud)
+      .setExpirationTime(exp)
+      .setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
+      .sign(signingKey);
+  for (const invalid of [
+    await sign('other-app', now + 100),
+    await sign('pims', now - 10),
+    await sign('pims', now + 100, 'https://other.example'),
+    await sign('pims', now + 100, issuer, (await generateKeyPair('RS256')).privateKey)
+  ])
+    await assert.rejects(verify(invalid), { code: 'invalid_grant' });
+  let persisted;
+  const store = {
+    newSession: async (s) => {
+      persisted = s;
+    }
+  };
+  const subject_token = await sign('pims', now + 100);
+  const result = await exchange(store, verify, { subject_token });
+  assert.equal(result.scope, 'tables:read');
+  assert.ok(result.expires_in > 0 && result.expires_in <= 100);
+  assert.equal(persisted.digest.length, 32);
+  assert.ok(!Object.values(persisted).includes(result.access_token));
+  await assert.rejects(exchange(store, verify, { subject_token, scope: 'everything' }), {
+    code: 'invalid_scope'
+  });
+});

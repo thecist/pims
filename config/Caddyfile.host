@@ -1,0 +1,3 @@
+{$PIMS_DOMAIN} {
+    reverse_proxy host:8080
+}

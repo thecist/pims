@@ -1,0 +1,65 @@
+name: pims-v1
+
+x-host: &host
+  build: { context: ., target: host }
+  image: pims-host:dev
+  environment:
+    PIMS_CONFIG: /etc/pims/config.json
+    PIMS_DATABASE_URL: postgresql://pims:${PIMS_DEMO_DB_PASSWORD:?Run npm run demo:init first}@db:5432/pims
+  volumes:
+    - ./config/demo.json:/etc/pims/config.json:ro
+
+services:
+  db:
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    environment:
+      POSTGRES_USER: pims
+      POSTGRES_DB: pims
+      POSTGRES_PASSWORD: ${PIMS_DEMO_DB_PASSWORD:?Run npm run demo:init first}
+    volumes:
+      - database:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pims", "-d", "pims"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  issuer:
+    build: { context: ., target: issuer }
+    environment: { DEMO_BIND: "0.0.0.0" }
+    ports:
+      - "127.0.0.1:4100:4100"
+  bootstrap:
+    <<: *host
+    depends_on: { db: { condition: service_healthy } }
+    command: ["node", "host/bootstrap.js", "owner", "My workspace"]
+  host:
+    <<: *host
+    depends_on:
+      bootstrap: { condition: service_completed_successfully }
+      issuer: { condition: service_started }
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+  gateway:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on: { host: { condition: service_healthy } }
+    volumes:
+      - ./config/Caddyfile.demo:/etc/caddy/Caddyfile:ro
+      - demo_tls:/data
+    ports:
+      - "127.0.0.1:8443:443"
+  renderer:
+    build: { context: ., target: renderer }
+    environment: { PIMS_RENDERER_BIND: "0.0.0.0" }
+    ports:
+      - "127.0.0.1:4173:4173"
+
+volumes:
+  database:
+  demo_tls:

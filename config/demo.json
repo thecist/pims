@@ -1,0 +1,12 @@
+{
+  "listen": { "host": "0.0.0.0", "port": 8080 },
+  "databaseUrlEnv": "PIMS_DATABASE_URL",
+  "workspaceId": "17a73305-9243-444e-871a-ef7d1e0220c0",
+  "identity": {
+    "issuer": "http://127.0.0.1:4100",
+    "jwksUrl": "http://issuer:4100/.well-known/jwks.json",
+    "audience": "pims-local-demo"
+  },
+  "rendererOrigins": ["http://127.0.0.1:4173"],
+  "allowInsecureDevelopment": true
+}

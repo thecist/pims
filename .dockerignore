@@ -1,0 +1,9 @@
+.git
+.env*
+config/local*.json
+*.pem
+*.key
+node_modules
+.scratch
+test-results
+coverage

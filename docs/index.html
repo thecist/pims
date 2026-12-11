@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PIMS Host API v1</title>
+    <style>
+      body {
+        max-width: 55rem;
+        margin: 3rem auto;
+        padding: 0 1.25rem;
+        font: 16px/1.6 system-ui;
+        color: #162728;
+        background: #fafbf7;
+      }
+      h1,
+      h2 {
+        line-height: 1.15;
+      }
+      a {
+        color: #156457;
+      }
+      pre,
+      code {
+        font-family: ui-monospace, monospace;
+      }
+      pre {
+        padding: 1rem;
+        background: #eef2ed;
+        overflow: auto;
+      }
+      li {
+        margin: 0.45rem 0;
+      }
+      summary {
+        cursor: pointer;
+      }
+      details {
+        border-bottom: 1px solid #cedad3;
+        padding: 0.65rem 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>PIMS Host API v1</h1>
+      <p>
+        Use this host to create tables, edit cells, and share individual tables with people or service
+        identities. <a href="/openapi.json">Download the OpenAPI contract</a>.
+      </p>
+      <h2>Sign in and read Inventory</h2>
+      <p>
+        Authenticate with the configured external issuer. Obtain an RS256 JWT intended for this host’s
+        audience. The host verifies its signature, issuer, audience, subject and expiry against its
+        configured keys. Send the JWT in a POST body over HTTPS.
+      </p>
+      <pre>
+const body = new URLSearchParams({
+  grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+  subject_token_type: 'urn:ietf:params:oauth:token-type:jwt',
+  subject_token: externalToken,
+  scope: 'tables:read'
+});
+const exchanged = await fetch(host + '/v1/token', { method: 'POST', body });
+if (!exchanged.ok) throw Error('Sign-in failed');
+const { access_token } = await exchanged.json();
+const headers = { Authorization: 'Bearer ' + access_token };
+const list = await fetch(host + '/v1/tables', { headers });
+if (!list.ok) throw Error('Could not list tables');
+const { tables } = await list.json();
+const inventory = tables.find(t =&gt; t.name === 'Inventory');
+if (inventory) {
+  const result = await fetch(host + '/v1/tables/' + inventory.id + '/rows', { headers });
+  if (result.ok) console.log((await result.json()).rows);
+}</pre>
+      <p>
+        Sessions last up to 15 minutes and expire with the upstream JWT if sooner. The default scope is
+        <code>tables:read</code>. Request <code>tables:write</code> for edits and
+        <code>grants:manage</code> for sharing. An optional
+        <code>resource=urn:pims:table:&lt;uuid&gt;</code> confines a session to one table. Each request
+        must also pass current resource permissions. A missing or expired session receives 401. An
+        undiscoverable table receives 404. An unavailable operation on a visible table receives 403.
+      </p>
+      <h2>Create and share</h2>
+      <ol>
+        <li>
+          POST <code>{"name":"Inventory"}</code> to <code>/v1/tables</code>. Use the returned ID in the
+          table URL.
+        </li>
+        <li>
+          POST <code>{"name":"Item"}</code> to the table’s <code>/fields</code> endpoint. Keep the
+          returned field ID.
+        </li>
+        <li>
+          POST <code>{"values":{"&lt;field ID&gt;":"Desk lamp"}}</code> to <code>/rows</code>. PATCH
+          <code>/rows/&lt;row ID&gt;</code> with the same shape to edit specific cells. GET
+          <code>/rows</code> to reopen them.
+        </li>
+        <li>
+          PUT <code>{"subject":"&lt;recipient subject&gt;"}</code> to <code>/grants</code>. The recipient
+          signs in with that subject at the configured issuer. DELETE
+          <code>/grants/&lt;grant ID&gt;</code> to revoke access on the next request.
+        </li>
+      </ol>
+      <h2>Portability</h2>
+      <p>
+        The owner can export <code>/v1/workspace/export</code>. Bootstrap an empty destination with the
+        same workspace ID and a verified destination owner, then POST that file to
+        <code>/v1/workspace/import</code>. IDs, field attributes, type versions, views and rows move
+        together. Destination access requires explicit grants.
+      </p>
+      <h2>Endpoints</h2>
+      <div id="routes"><a href="/openapi.json">Read the machine-readable contract</a></div>
+      <script>
+        fetch('/openapi.json')
+          .then((r) => r.json())
+          .then((spec) => {
+            const root = document.querySelector('#routes');
+            root.replaceChildren();
+            for (const [path, methods] of Object.entries(spec.paths)) {
+              for (const [method, op] of Object.entries(methods)) {
+                const item = document.createElement('details'),
+                  title = document.createElement('summary'),
+                  description = document.createElement('p'),
+                  body = document.createElement('pre');
+                title.textContent = method.toUpperCase() + ' ' + path;
+                description.textContent = op.summary + '. ' + op.description;
+                body.textContent = JSON.stringify(
+                  { request: op.requestBody, responses: op.responses },
+                  null,
+                  2
+                );
+                item.append(title, description, body);
+                root.append(item);
+              }
+            }
+          });
+      </script>
+    </main>
+  </body>
+</html>

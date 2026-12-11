@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PIMS · Tables</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <span class="brand"><span class="mark" aria-hidden="true">▦</span> PIMS</span>
+      <div class="connection">
+        <span id="host-label">Local renderer</span
+        ><button id="disconnect" class="quiet" hidden>Disconnect</button>
+      </div>
+    </header>
+    <main>
+      <section id="connect">
+        <h1>Connect to your workspace</h1>
+        <p>Sign in with a token from your identity provider.</p>
+        <form id="login">
+          <label
+            >Host address<input
+              id="address"
+              type="url"
+              required
+              placeholder="https://pims.example.org"
+              autocomplete="url"
+          /></label>
+          <label
+            >Identity token<input
+              id="jwt"
+              type="password"
+              required
+              autocomplete="off"
+              spellcheck="false"
+          /></label>
+          <button>Connect</button>
+        </form>
+        <a href="http://127.0.0.1:4100/" id="demo-link" target="_blank" rel="noreferrer" hidden
+          >Get a local demo token ↗</a
+        >
+      </section>
+      <div id="workspace" hidden>
+        <aside>
+          <h2 id="workspace-name">Tables</h2>
+          <nav id="tables" aria-label="Tables"></nav>
+          <form id="create-table" class="stack">
+            <label
+              >New table<input
+                id="table-name"
+                maxlength="160"
+                required
+                placeholder="Table name" /></label
+            ><button>Create table</button>
+          </form>
+        </aside>
+        <section id="sheet">
+          <div id="empty">
+            <h1>Tables</h1>
+            <p id="empty-copy"></p>
+          </div>
+          <div id="detail" hidden>
+            <div class="title">
+              <h1 id="table-title"></h1>
+              <span id="permission"></span>
+            </div>
+            <form id="add-field" class="inline">
+              <label
+                >New text field<input
+                  id="field-name"
+                  maxlength="160"
+                  required
+                  placeholder="Field name" /></label
+              ><button>Add field</button>
+            </form>
+            <div class="data"><table id="grid" aria-label="Table rows"></table></div>
+            <details id="sharing">
+              <summary>Sharing</summary>
+              <form id="grant-form" class="inline">
+                <label
+                  >Recipient subject<input
+                    id="recipient"
+                    maxlength="255"
+                    required
+                    placeholder="Subject from your issuer" /></label
+                ><button>Grant read access</button>
+              </form>
+              <ul id="grants"></ul>
+            </details>
+          </div>
+        </section>
+      </div>
+    </main>
+    <footer><span id="status" role="status" aria-live="polite">Ready to connect.</span></footer>
+  </body>
+</html>

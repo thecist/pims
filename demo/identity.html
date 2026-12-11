@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PIMS demo identities</title>
+  </head>
+  <body>
+    <main style="font: 16px/1.55 system-ui; max-width: 36rem; margin: 4rem auto; padding: 0 1rem">
+      <h1>Local demo identity</h1>
+      <p>
+        Select an identity and copy its token into your local PIMS renderer. Each token lasts 15 minutes.
+      </p>
+      <label
+        >Subject
+        <select id="subject">
+          <option>owner</option>
+          <option>reader</option>
+          <option>projects-api</option>
+        </select></label
+      >
+      <button id="copy">Copy token</button>
+      <p id="result" role="status"></p>
+    </main>
+    <script>
+      document.querySelector('#copy').onclick = async () => {
+        const result = document.querySelector('#result');
+        try {
+          const response = await fetch('/token/' + document.querySelector('#subject').value, {
+            method: 'POST'
+          });
+          if (!response.ok) throw Error('Token unavailable');
+          const { token } = await response.json();
+          await navigator.clipboard.writeText(token);
+          result.textContent = 'Token copied.';
+        } catch {
+          result.textContent = 'Use npm run demo:token to print a local demo token.';
+        }
+      };
+    </script>
+  </body>
+</html>
