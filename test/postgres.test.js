@@ -1,7 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isolatedStore, request, session, allScopes } from './support.js';
+
+test('authorized table and field creates commit after expiry, and the next action needs a fresh session', async (t) => {
+  const start = await isolatedStore(t);
+  const { app, store } = await start(randomUUID(), 'owner');
+
+  function expireAfterPermission(method, token) {
+    const check = store[method].bind(store);
+    const digest = createHash('sha256').update(token).digest();
+    t.mock.method(store, method, async (...args) => {
+      const resource = await check(...args);
+      assert.ok(resource);
+      const result = await store.pool.query(
+        'UPDATE pims_sessions SET expires_at=clock_timestamp() WHERE digest=$1', [digest]
+      );
+      assert.equal(result.rowCount, 1);
+      return resource;
+    }, { times: 1 });
+  }
+
+  const tables = '/v1/tables';
+  const tableWriter = await session(app, 'owner');
+  expireAfterPermission('workspace', tableWriter);
+  const table = await request(app, 'POST', tables, tableWriter, { name: 'Projects' }, 201);
+  const fields = tables + '/' + table.id + '/fields';
+  await request(app, 'POST', fields, tableWriter, { name: 'Too late' }, 401);
+  await request(app, 'POST', tables, tableWriter, { name: 'Too late' }, 401);
+
+  const fieldWriter = await session(app, 'owner');
+  expireAfterPermission('table', fieldWriter);
+  const title = await request(app, 'POST', fields, fieldWriter, { name: 'Title' }, 201);
+  await request(app, 'POST', fields, fieldWriter, { name: 'Too late again' }, 401);
+  await request(app, 'PUT', tables + '/' + table.id + '/grants', fieldWriter, { subject: 'reader' }, 401);
+
+  const observer = await session(app, 'owner');
+  const catalog = await request(app, 'GET', tables, observer);
+  assert.deepEqual(catalog.tables.map((item) => item.id), [table.id]);
+  const saved = await request(app, 'GET', tables + '/' + table.id, observer);
+  assert.deepEqual(saved.fields, [title]);
+  assert.deepEqual((await request(app, 'GET', tables + '/' + table.id + '/grants', observer)).grants, []);
+});
 
 test('PostgreSQL keeps stable definitions, checks live grants, and imports data without authority', async (t) => {
   const start = await isolatedStore(t),

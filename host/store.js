@@ -143,7 +143,7 @@ export class PostgresStore {
     const result = await this.pool.query(
       `SELECT issuer, subject, scopes, table_id AS "tableId"
       FROM pims_sessions WHERE digest=$1 AND workspace_id=$2 AND issuer=$3 AND audience=$4
-      AND expires_at > now()`,
+      AND expires_at > clock_timestamp()`,
       [digest, workspaceId, identity.issuer, identity.audience]
     );
     return result.rows[0];

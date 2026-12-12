@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { buildApp } from '../host/app.js';
 
 const app = await buildApp(
-  { identity: { jwksUrl: 'https://issuer.example/jwks' }, rendererOrigins: [] },
+  { identity: { jwksUrl: 'https://issuer.example/jwks' } },
   {}
 );
 try {

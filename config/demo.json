@@ -7,6 +7,5 @@
     "jwksUrl": "http://issuer:4100/.well-known/jwks.json",
     "audience": "pims-local-demo"
   },
-  "rendererOrigins": ["http://127.0.0.1:4173"],
   "allowInsecureDevelopment": true
 }

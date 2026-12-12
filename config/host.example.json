@@ -6,6 +6,5 @@
     "issuer": "https://identity.example.org/",
     "jwksUrl": "https://identity.example.org/.well-known/jwks.json",
     "audience": "https://pims.example.org"
-  },
-  "rendererOrigins": ["http://127.0.0.1:4173"]
+  }
 }

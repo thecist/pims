@@ -7,7 +7,8 @@ const node = (tag, content) => {
 let host = '',
   token = '',
   active = null,
-  generation = 0;
+  generation = 0,
+  expiryTimer;
 const loopback = (hostname) => ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
 $('address').value = localStorage.getItem('pims.host') || 'http://127.0.0.1:8080';
 $('demo-link').hidden = !loopback(location.hostname);
@@ -18,8 +19,11 @@ function status(message, error = false) {
 }
 function disconnect() {
   ++generation;
+  clearTimeout(expiryTimer);
   token = '';
   active = null;
+  $('session-expiry').hidden = true;
+  $('disconnect').textContent = 'Disconnect';
   $('jwt').value = '';
   $('workspace').hidden = $('disconnect').hidden = true;
   $('connect').hidden = false;
@@ -31,19 +35,31 @@ function disconnect() {
 $('disconnect').onclick = disconnect;
 
 async function api(path, method = 'GET', body) {
+  const requestToken = token;
   const headers = {};
-  if (token) headers.Authorization = 'Bearer ' + token;
+  if (requestToken) headers.Authorization = 'Bearer ' + requestToken;
   if (body) headers['Content-Type'] = 'application/json';
-  const response = await fetch(host + path, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-    credentials: 'omit',
-    redirect: 'error',
-    cache: 'no-store'
-  });
+  let response;
+  try {
+    response = await fetch(host + path, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store'
+    });
+  } catch {
+    throw new Error(
+      'Could not reach ' + host + ' from ' + location.origin +
+      '. Check the host address, network connection, and HTTPS certificate if applicable.'
+    );
+  }
   if (!response.ok) {
-    if (response.status === 401) disconnect();
+    if (response.status === 401 && requestToken && requestToken === token) {
+      disconnect();
+      throw Error('Your session is no longer valid. Reconnect with a fresh identity token.');
+    }
     const error = await response.json().catch(() => ({}));
     throw Error(error.error_description || 'The request failed (' + response.status + ').');
   }
@@ -86,6 +102,17 @@ action($('login'), 'submit', async () => {
   });
   $('jwt').value = '';
   token = session.access_token;
+  const lifetime = session.expires_in * 1000;
+  const deadline = new Date(Date.now() + lifetime);
+  const expiry = $('session-expiry');
+  expiry.dateTime = deadline.toISOString();
+  expiry.textContent = 'Session ends around ' + deadline.toLocaleTimeString() + '.';
+  expiry.hidden = false;
+  clearTimeout(expiryTimer);
+  expiryTimer = setTimeout(() => {
+    expiry.textContent = 'Sign in again to continue.';
+    $('disconnect').textContent = 'Reconnect';
+  }, lifetime);
   localStorage.setItem('pims.host', host);
   $('host-label').textContent = host;
   $('connect').hidden = true;
@@ -148,16 +175,27 @@ async function openTable(id) {
   status(table.name + ' opened.');
 }
 
+async function refreshAfterWrite(message, reload) {
+  // The mutation has committed. A separate read can require a fresh session.
+  status(message);
+  try {
+    await reload();
+  } catch (error) {
+    throw Error(message + ' ' + error.message);
+  }
+  status(message);
+}
+
 action($('create-table'), 'submit', async () => {
   const table = await api('/v1/tables', 'POST', { name: $('table-name').value.trim() });
   $('table-name').value = '';
-  await refresh(table.id);
+  localStorage.setItem('pims.table.' + host, table.id);
+  await refreshAfterWrite('Table created.', () => refresh(table.id));
 });
 action($('add-field'), 'submit', async () => {
   const id = active.id;
   await api('/v1/tables/' + id + '/fields', 'POST', { name: $('field-name').value.trim() });
-  await openTable(id);
-  status('Field added.');
+  await refreshAfterWrite('Field added.', () => openTable(id));
 });
 
 function renderRows(table, rows) {
@@ -202,8 +240,7 @@ function renderRows(table, rows) {
       if (row && !Object.keys(values).length) return status('No edits to save.');
       const base = '/v1/tables/' + table.id + '/rows';
       await api(row ? base + '/' + row.id : base, row ? 'PATCH' : 'POST', { values });
-      await openTable(table.id);
-      status(row ? 'Changes saved.' : 'Row added.');
+      await refreshAfterWrite(row ? 'Changes saved.' : 'Row added.', () => openTable(table.id));
     });
   }
   rows.forEach(rowEditor);
@@ -220,14 +257,12 @@ function renderGrants(table, grants) {
     $('grants').append(li);
     action(revoke, 'click', async () => {
       await api('/v1/tables/' + table.id + '/grants/' + grant.id, 'DELETE');
-      await openTable(table.id);
-      status('Access revoked.');
+      await refreshAfterWrite('Access revoked.', () => openTable(table.id));
     });
   }
 }
 action($('grant-form'), 'submit', async () => {
   const id = active.id;
   await api('/v1/tables/' + id + '/grants', 'PUT', { subject: $('recipient').value.trim() });
-  await openTable(id);
-  status('Read access granted.');
+  await refreshAfterWrite('Read access granted.', () => openTable(id));
 });

@@ -2,18 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { buildApp } from '../host/app.js';
 import { exchange, verifier } from '../host/auth.js';
 
 test('public docs and checked-in OpenAPI agree with the running host', async (t) => {
   const app = await buildApp(
-    { identity: { jwksUrl: 'https://issuer.example/keys' }, rendererOrigins: [] },
+    { identity: { jwksUrl: 'https://issuer.example/keys' } },
     {}
   );
   t.after(() => app.close());
   const docs = await app.inject('/docs');
   assert.match(docs.body, /Sign in and read Inventory/);
+  assert.match(docs.body, /href="#type-TokenRequest"/);
+  assert.match(docs.body, /href="#type-TokenResponse"/);
   const spec = (await app.inject('/openapi.json')).json();
   const committed = JSON.parse(await readFile(new URL('../docs/openapi.json', import.meta.url)));
   assert.deepEqual(spec, committed);
@@ -27,6 +30,54 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
     assert.ok(spec.components.schemas[match[1]], 'Missing schema ' + match[1]);
   }
   assert.equal((await app.inject('/v1/tables')).statusCode, 401);
+});
+
+test('the session is checked after the complete request body has arrived', async (t) => {
+  let complete = false;
+  const observed = [];
+  const store = {
+    async session() {
+      observed.push(complete);
+      return null;
+    }
+  };
+  const app = await buildApp({ identity: { jwksUrl: 'https://issuer.example/keys' } }, store);
+  t.after(() => app.close());
+  const payload = Readable.from((async function* () {
+    yield Buffer.from('{"name":');
+    yield Buffer.from('"Projects"}');
+    complete = true;
+  })());
+  const result = await app.inject({
+    method: 'POST', url: '/v1/tables', payload,
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + 'x'.repeat(43) }
+  });
+  assert.equal(result.statusCode, 401);
+  assert.deepEqual(observed, [true]);
+});
+
+test('an independent browser renderer can call the API and protected routes still require a bearer', async (t) => {
+  const config = JSON.parse(await readFile(new URL('../config/demo.json', import.meta.url)));
+  const app = await buildApp(config, {});
+  t.after(() => app.close());
+  for (const origin of ['http://localhost:4173', 'http://127.0.0.1:4174', 'https://classroom.example']) {
+    const response = await app.inject({
+      method: 'OPTIONS',
+      url: '/v1/token',
+      headers: {
+        origin,
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'authorization, content-type'
+      }
+    });
+    assert.equal(response.statusCode, 204);
+    assert.equal(response.headers['access-control-allow-origin'], '*');
+    assert.equal(response.headers['access-control-allow-credentials'], undefined);
+    assert.match(response.headers['access-control-allow-headers'], /authorization/i);
+    const protectedRead = await app.inject({ url: '/v1/tables', headers: { origin } });
+    assert.equal(protectedRead.statusCode, 401);
+    assert.equal(protectedRead.headers['access-control-allow-origin'], '*');
+  }
 });
 
 test('exchange checks the external issuer, signature, audience, expiry and operation scope', async (t) => {

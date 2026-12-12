@@ -18,7 +18,8 @@ export async function buildApp(config, store) {
   });
   const verify = verifier(config);
   await app.register(cors, {
-    origin: config.rendererOrigins,
+    origin: '*',
+    credentials: false,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
     allowedHeaders: ['Authorization', 'Content-Type']
   });
@@ -82,7 +83,8 @@ export async function buildApp(config, store) {
         ...details,
         response
       },
-      ...(scope ? { onRequest: authorize(store, scope) } : {}),
+      // Check this action once its body has arrived, before running the resource operation.
+      ...(scope ? { preValidation: authorize(store, scope) } : {}),
       ...(url === '/v1/workspace/import' ? { bodyLimit: config.manifestMaxBytes ?? 8388608 } : {}),
       handler: async (request, reply) => {
         const value = await handler(request);
