@@ -2,6 +2,8 @@
 
 PIMS is a host API and a local table renderer. Attach PostgreSQL once and create logical tables in a workspace. Each table has its own fields, default view, rows and direct read grants. A replacement host can recover them using the same configuration and storage credential.
 
+For a guided walk through a write, start with the [code tour](docs/code-tour.md). To run the components separately, see the [host startup guide](host/README.md) and the [renderer startup guide](renderer/README.md).
+
 ## Start the local demo
 
 Install Node.js 24 and Docker with Compose. Run these commands from the repository root.
@@ -89,7 +91,7 @@ The JSON import limit defaults to 8 MiB. A destination operator can set `manifes
 
 Use this path on a Docker-capable Linux VM with a DNS name pointed at it. Allow inbound TCP 80 and 443 for the HTTPS gateway. Supply a reachable PostgreSQL service, the provider’s TLS trust configuration, a trusted issuer with an RS256 JWKS endpoint, and the verified subject of the first owner. The local demo’s database and signer have their own development-only Compose configuration.
 
-1. Copy `config/host.example.json` to `config/local.host.json`. Choose the workspace UUID once and retain it across deployments. A new workspace ID can be generated with `node -p "crypto.randomUUID()"`. Set the real issuer, audience, JWKS URL and exact permitted renderer origins. The fixed local renderer origin is `http://127.0.0.1:4173`.
+1. Copy `config/host.example.json` to `config/local.host.json`. Choose the workspace UUID once and retain it across deployments. A new workspace ID can be generated with `node -p "crypto.randomUUID()"`. Set the real issuer, audience and JWKS URL. Browser renderers from any origin can use the bearer API. Existing configs may remove the obsolete `rendererOrigins` setting.
 2. Supply `PIMS_DOMAIN` and `PIMS_DATABASE_URL` in the deployment environment or in a private `.env.host` file readable by the operator. The JSON config names the environment variable that holds the storage credential. Use the provider’s CA and server identity verification, such as `sslmode=verify-full`. Keep private CA material outside Git and mount it into the host if your provider requires it.
 3. The bootstrap connection needs permission to create the PIMS objects in a dedicated database or schema. A separate runtime login can use schema usage and table privileges for the adapter’s reads and writes. Select that credential after bootstrap. Use the same search path for both logins.
 4. On the VM, replace `VERIFIED_OWNER_SUBJECT` below with the subject identifier supplied by the issuer. Bootstrap is repeatable for the same owner. It rejects an attempt to replace an existing owner.
@@ -104,6 +106,6 @@ The gateway obtains a certificate for the configured hostname. Check `https://YO
 
 ## Resume here
 
-The week-one browser, real PostgreSQL round trip, current permissions, host replacement and portable import were verified locally. The AWS demo still needs a selected VM and DNS name, an external database connection and production issuer configuration. Provider-enforced tenant isolation is a separate future demonstration. The local renderer currently accepts an external token pasted by the user.
+The week-one browser, real PostgreSQL round trip, current permissions, host replacement and portable import were verified locally. AWS setup moved to the following week. The hosted demo still needs a selected VM and DNS name, an external database connection and production issuer configuration. Provider-enforced tenant isolation is a separate future demonstration. The local renderer currently accepts an external token pasted by the user.
 
 The next agreed milestone is authoring and publishing signed, versioned `Duration` and `TagSet` packages on December 18. The December 25 milestone installs pinned versions on a replacement host. [Project working agreements](AGENTS.md)
