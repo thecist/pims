@@ -31,7 +31,10 @@ export const schemas = {
   }),
   Values: { type: 'object', additionalProperties: { type: 'string', maxLength: 65536 } },
   Row: obj({ id, values: ref('Values') }),
-  Grant: obj({ id, issuer: str, subject }),
+  Grant: {
+    ...obj({ id, issuer: str, subject }),
+    description: 'Direct read access to the table in the request path for this issuer and subject.'
+  },
   TableSummary: obj({ id, name, access: { type: 'string', enum: ['read', 'owner'] } }),
   Table: obj({
     id,
@@ -55,22 +58,50 @@ export const schemas = {
   }),
   TokenRequest: obj(
     {
-      grant_type: exact('urn:ietf:params:oauth:grant-type:token-exchange'),
-      subject_token_type: exact('urn:ietf:params:oauth:token-type:jwt'),
-      subject_token: { type: 'string', minLength: 1, maxLength: 16384 },
-      scope: { type: 'string', minLength: 1, maxLength: 256 },
+      grant_type: {
+        ...exact('urn:ietf:params:oauth:grant-type:token-exchange'),
+        description: 'Selects the token exchange operation.'
+      },
+      subject_token_type: {
+        ...exact('urn:ietf:params:oauth:token-type:jwt'),
+        description: 'Identifies the format of the external identity token.'
+      },
+      subject_token: {
+        type: 'string', minLength: 1, maxLength: 16384,
+        description: 'Compact RS256 JWT signed by the configured issuer for this host audience.'
+      },
+      scope: {
+        type: 'string', minLength: 1, maxLength: 256,
+        description: 'Space-separated operation scopes: tables:read, tables:write, grants:manage. Defaults to tables:read. Resource permissions are checked separately.'
+      },
       resource: {
         type: 'string',
-        pattern: '^urn:pims:table:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+        pattern: '^urn:pims:table:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+        description: 'Restricts the session to one table. Use urn:pims:table:<uuid>.'
       }
     },
     ['grant_type', 'subject_token_type', 'subject_token']
   ),
   TokenResponse: obj({
-    access_token: str,
-    issued_token_type: exact('urn:ietf:params:oauth:token-type:access_token'),
-    token_type: exact('Bearer'),
-    expires_in: { type: 'integer' },
-    scope: str
+    access_token: {
+      type: 'string',
+      description: 'Opaque PIMS session token. Send its exact value in the Authorization header after Bearer and a space.'
+    },
+    issued_token_type: {
+      ...exact('urn:ietf:params:oauth:token-type:access_token'),
+      description: 'Identifies the credential returned by this exchange.'
+    },
+    token_type: {
+      ...exact('Bearer'),
+      description: 'HTTP authentication scheme for the returned token.'
+    },
+    expires_in: {
+      type: 'integer', minimum: 1, maximum: 900,
+      description: 'Remaining session lifetime in seconds, capped by the expiry of the external JWT.'
+    },
+    scope: {
+      type: 'string',
+      description: 'Space-separated operation scopes carried by this session.'
+    }
   })
 };

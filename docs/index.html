@@ -39,6 +39,19 @@
         border-bottom: 1px solid #cedad3;
         padding: 0.65rem 0;
       }
+      nav { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; }
+      h2 { margin-top: 2.25rem; }
+      table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; }
+      th, td {
+        padding: 0.4rem 0.65rem;
+        border-bottom: 1px solid #cedad3;
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+      }
+      th:first-child, td:first-child { padding-left: 0; }
+      dt { font-weight: 600; }
+      dd { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
     </style>
   </head>
   <body>
@@ -46,9 +59,17 @@
       <h1>PIMS Host API v1</h1>
       <p>
         Use this host to create tables, edit cells, and share individual tables with people or service
-        identities. <a href="/openapi.json">Download the OpenAPI contract</a>.
+        identities. A browser renderer can call the API from any origin. Send a PIMS bearer token
+        on protected requests. <a href="/openapi.json">Download the OpenAPI contract</a>.
       </p>
-      <h2>Sign in and read Inventory</h2>
+      <nav aria-label="On this page">
+        <a href="#sign-in">Sign in</a>
+        <a href="#tokens">Tokens and expiry</a>
+        <a href="#sharing">Table permissions</a>
+        <a href="#endpoints">Endpoints</a>
+        <a href="#types">Data types</a>
+      </nav>
+      <h2 id="sign-in">Sign in and read Inventory</h2>
       <p>
         Authenticate with the configured external issuer. Obtain an RS256 JWT intended for this host’s
         audience. The host verifies its signature, issuer, audience, subject and expiry against its
@@ -73,15 +94,78 @@ if (inventory) {
   const result = await fetch(host + '/v1/tables/' + inventory.id + '/rows', { headers });
   if (result.ok) console.log((await result.json()).rows);
 }</pre>
+      <h2 id="tokens">Tokens and expiry</h2>
+      <h3>The identity token you paste</h3>
       <p>
-        Sessions last up to 15 minutes and expire with the upstream JWT if sooner. The default scope is
-        <code>tables:read</code>. Request <code>tables:write</code> for edits and
-        <code>grants:manage</code> for sharing. An optional
-        <code>resource=urn:pims:table:&lt;uuid&gt;</code> confines a session to one table. Each request
-        must also pass current resource permissions. A missing or expired session receives 401. An
-        undiscoverable table receives 404. An unavailable operation on a visible table receives 403.
+        <code>subject_token</code> is a string containing a signed JWT. Its compact form is
+        <code>header.payload.signature</code>, with each part encoded as base64url. The demo issuer
+        signs with RS256 and includes its key ID in <code>kid</code>. These are the payload fields
+        used in a local sign-in, shown in TypeScript notation.
       </p>
-      <h2>Create and share</h2>
+      <pre><code>type IdentityClaims = {
+  iss: string           // Exact issuer, e.g. "http://127.0.0.1:4100"
+  sub: string           // Identity at that issuer, e.g. "reader"
+  aud: string | string[] // Must include the host audience, locally "pims-local-demo"
+  exp: number           // Expiry as Unix time in seconds
+  iat?: number          // Issue time in seconds, supplied by the demo issuer
+}</code></pre>
+      <p>
+        On the local issuer page (port 4100), each click on <strong>Copy token</strong> requests a
+        fresh 15-minute JWT for the selected subject. A copied token keeps its original expiry.
+        Paste it into the renderer or send it to <code>POST /v1/token</code> using JSON or a
+        URL-encoded form. See every required and optional field in <a href="#type-TokenRequest">TokenRequest</a>.
+      </p>
+      <h3>The access token PIMS returns</h3>
+      <p>
+        The exchange returns a <a href="#type-TokenResponse">TokenResponse</a>. Its
+        <code>access_token</code> is an opaque string, currently 32 random bytes encoded as 43
+        base64url characters. Pass the string unchanged in <code>Authorization: Bearer &lt;access_token&gt;</code>.
+        Read the lifetime and scopes from the accompanying fields. Here is a response with the token
+        value replaced by a placeholder.
+      </p>
+      <pre><code>{
+  "access_token": "&lt;opaque PIMS token&gt;",
+  "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+  "token_type": "Bearer",
+  "expires_in": 300,
+  "scope": "tables:read"
+}</code></pre>
+      <p>
+        <code>expires_in</code> counts seconds from the exchange. A session lasts at most 900 seconds
+        and ends by the JWT’s expiry. Exchange a 10-minute-old demo JWT and you get about 5 minutes.
+        To reconnect, get a fresh identity token and exchange it again. The demo has no automatic renewal.
+      </p>
+      <details>
+        <summary>Troubleshoot sign-in</summary>
+        <dl>
+          <dt>Browser reports “Failed to fetch”</dt>
+          <dd>Check the host address and its <code>/healthz</code> endpoint. For an HTTPS host,
+            check that the browser trusts its certificate. In the local demo the renderer uses
+            port 4173, the host uses 8080 (or HTTPS on 8443), and the token issuer uses 4100.</dd>
+          <dt>400 · invalid_grant on POST /v1/token</dt>
+          <dd>The host received the request and rejected the identity token. Copy a fresh token from
+            the configured issuer and confirm it was issued for this host’s audience.</dd>
+          <dt>401 · invalid_token on a protected endpoint</dt>
+          <dd>The host requires a current PIMS bearer session. Exchange a fresh identity token and
+            use the new access token in the Authorization header.</dd>
+        </dl>
+      </details>
+      <h2 id="sharing">Create and share</h2>
+      <p>
+        A direct grant gives its recipient <strong>read access to one table</strong>, including its
+        fields, views and rows. The workspace owner can also edit rows and fields and manage sharing.
+        Session scopes limit which of those operations a client may call. For example, a reader
+        requesting <code>tables:write</code> still receives 403 when editing a visible table.
+        A table outside the caller’s visibility returns 404. The host checks the session and scope
+        when the complete request has arrived, then checks resource permission inside the transaction.
+        An authorized write can finish after session expiry. The host returns success after commit.
+        The next action with the expired session returns 401.
+      </p>
+      <p>
+        <code>tables:read</code> is the default scope. An owner’s client can also request
+        <code>tables:write</code> for edits and <code>grants:manage</code> for sharing. Supplying
+        <code>resource=urn:pims:table:&lt;uuid&gt;</code> confines the session to one table.
+      </p>
       <ol>
         <li>
           POST <code>{"name":"Inventory"}</code> to <code>/v1/tables</code>. Use the returned ID in the
@@ -109,32 +193,132 @@ if (inventory) {
         <code>/v1/workspace/import</code>. IDs, field attributes, type versions, views and rows move
         together. Destination access requires explicit grants.
       </p>
-      <h2>Endpoints</h2>
+      <h2 id="endpoints">Endpoints</h2>
       <div id="routes"><a href="/openapi.json">Read the machine-readable contract</a></div>
+      <h2 id="types">Data types</h2>
+      <p>
+        These are the JSON types exposed by this host. Fields in a PIMS table have a separate
+        <a href="#type-TypeRef">TypeRef</a>. The current field type is <code>pims.text@1.0.0</code>.
+        A <a href="#type-Row">Row</a> maps stable field IDs to text values, so a field can be renamed
+        without changing its cells.
+      </p>
+      <div id="models"><a href="/openapi.json">Read the schemas in the OpenAPI contract</a></div>
       <script>
-        fetch('/openapi.json')
-          .then((r) => r.json())
-          .then((spec) => {
-            const root = document.querySelector('#routes');
-            root.replaceChildren();
-            for (const [path, methods] of Object.entries(spec.paths)) {
-              for (const [method, op] of Object.entries(methods)) {
-                const item = document.createElement('details'),
-                  title = document.createElement('summary'),
-                  description = document.createElement('p'),
-                  body = document.createElement('pre');
-                title.textContent = method.toUpperCase() + ' ' + path;
-                description.textContent = op.summary + '. ' + op.description;
-                body.textContent = JSON.stringify(
-                  { request: op.requestBody, responses: op.responses },
-                  null,
-                  2
-                );
-                item.append(title, description, body);
-                root.append(item);
-              }
+        function element(tag, ...children) {
+          const el = document.createElement(tag);
+          el.append(...children);
+          return el;
+        }
+
+        function typeSignature(schema) {
+          if (schema.$ref) {
+            const name = schema.$ref.split('/').pop();
+            const link = element('a', name);
+            link.href = '#type-' + name;
+            return link;
+          }
+          if (schema.enum) return schema.enum.map((value) => JSON.stringify(value)).join(' | ');
+          if (schema.anyOf) {
+            const union = element('span');
+            schema.anyOf.forEach((choice, i) => union.append(i ? ' | ' : '', typeSignature(choice)));
+            return union;
+          }
+          if (schema.type === 'array') return element('span', 'Array<', typeSignature(schema.items), '>');
+          if (schema.properties) {
+            const shape = element('span', '{ ');
+            Object.entries(schema.properties).forEach(([name, field], i) => {
+              const optional = schema.required?.includes(name) ? '' : '?';
+              shape.append(i ? ', ' : '', name + optional + ': ', typeSignature(field));
+            });
+            shape.append(' }');
+            return shape;
+          }
+          if (typeof schema.additionalProperties === 'object') {
+            return element('span', 'Record<string, ', typeSignature(schema.additionalProperties), '>');
+          }
+          return schema.format ? schema.type + ' (' + schema.format + ')' : schema.type;
+        }
+
+        function renderModel(name, schema) {
+          const item = element('details', element('summary', element('code', name)));
+          item.id = 'type-' + name;
+          if (schema.description) item.append(element('p', schema.description));
+          if (!schema.properties) {
+            item.append(element('p', element('code', typeSignature(schema))));
+            return item;
+          }
+          const table = element('table');
+          const head = table.createTHead().insertRow();
+          for (const label of ['Field', 'Type', 'Required']) head.append(element('th', label));
+          const body = table.createTBody();
+          for (const [field, def] of Object.entries(schema.properties)) {
+            const row = body.insertRow();
+            const type = element('td', element('code', typeSignature(def)));
+            if (def.description) type.append(element('div', def.description));
+            row.append(element('th', element('code', field)), type,
+              element('td', schema.required.includes(field) ? 'Yes' : 'No'));
+          }
+          item.append(table);
+          return item;
+        }
+
+        function renderEndpoint(method, path, op) {
+          const item = element('details', element('summary', method.toUpperCase() + ' ' + path),
+            element('p', op.summary));
+          if (op.description !== op.summary) item.append(element('p', op.description));
+          const data = element('dl');
+          for (const param of op.parameters ?? []) {
+            data.append(element('dt', param.in + ' · ' + param.name),
+              element('dd', element('code', typeSignature(param.schema))));
+          }
+          function showContent(label, content) {
+            for (const [media, entry] of Object.entries(content ?? {})) {
+              data.append(element('dt', label + ' · ' + media),
+                element('dd', element('code', typeSignature(entry.schema))));
             }
+          }
+          showContent('Request', op.requestBody?.content);
+          for (const [status, response] of Object.entries(op.responses)) {
+            if (response.content) showContent(status, response.content);
+            else data.append(element('dt', status), element('dd', response.description));
+          }
+          item.append(data, element('details', element('summary', 'OpenAPI definition'),
+            element('pre', JSON.stringify(op, null, 2))));
+          return item;
+        }
+
+        function revealModel() {
+          const id = location.hash.slice(1);
+          const target = document.getElementById(id);
+          if (id.startsWith('type-') && target) {
+            target.open = true;
+            target.scrollIntoView();
+          }
+        }
+        async function loadReference() {
+          const response = await fetch('/openapi.json');
+          if (!response.ok) throw new Error('Contract unavailable');
+          const spec = await response.json();
+          const schemas = spec.components.schemas;
+          const names = ['TokenRequest', 'TokenResponse', ...Object.keys(schemas).filter(
+            (name) => name !== 'TokenRequest' && name !== 'TokenResponse')];
+          document.getElementById('models').replaceChildren(...names.map((name) => renderModel(name, schemas[name])));
+          const routes = document.getElementById('routes');
+          routes.replaceChildren();
+          for (const [path, methods] of Object.entries(spec.paths)) {
+            for (const [method, op] of Object.entries(methods)) routes.append(renderEndpoint(method, path, op));
+          }
+          revealModel();
+          window.addEventListener('hashchange', revealModel);
+          // Following the current fragment again does not trigger hashchange.
+          document.addEventListener('click', (event) => {
+            const link = event.target.closest('a[href^="#type-"]');
+            if (link && link.hash === location.hash) revealModel();
           });
+        }
+        loadReference().catch(() => {
+          document.getElementById('models').prepend('Could not load the host contract. ');
+        });
       </script>
     </main>
   </body>
