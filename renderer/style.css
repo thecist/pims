@@ -260,6 +260,17 @@ footer {
 #status.error {
   color: #952e28;
 }
+button.delete {
+  background: white;
+  border-color: #caada9;
+  color: #882f26;
+}
+#delete-table {
+  margin-top: 24px;
+}
+td .delete {
+  margin: 3px 0 3px 6px;
+}
 @media (max-width: 700px) {
   #workspace {
     grid-template-columns: 1fr;

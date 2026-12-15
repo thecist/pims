@@ -166,7 +166,7 @@ async function openTable(id) {
     button.setAttribute('aria-current', String(button.dataset.id === id));
   $('table-title').textContent = table.name;
   $('permission').textContent = table.access === 'owner' ? 'Owner' : 'Read only';
-  $('add-field').hidden = $('sharing').hidden = table.access !== 'owner';
+  $('delete-table').hidden = $('add-field').hidden = $('sharing').hidden = table.access !== 'owner';
   $('field-name').value = $('recipient').value = '';
   renderRows(table, data.rows);
   renderGrants(table, grants);
@@ -198,22 +198,37 @@ action($('add-field'), 'submit', async () => {
   await refreshAfterWrite('Field added.', () => openTable(id));
 });
 
+action($('delete-table'), 'click', async () => {
+  const table = active;
+  if (!confirm('Permanently delete “' + table.name + '” and all its rows, fields, views and sharing grants?')) return;
+  await api('/v1/tables/' + table.id, 'DELETE');
+  if (!token) return;
+  if (active?.id === table.id) {
+    active = null;
+    $('detail').hidden = true;
+    localStorage.removeItem('pims.table.' + host);
+  }
+  await refreshAfterWrite('Table deleted.', () => refresh());
+});
+
 function renderRows(table, rows) {
   const grid = $('grid');
   grid.replaceChildren();
-  if (!table.fields.length) {
+  if (!table.fields.length && !rows.length) {
     const tr = grid.insertRow();
     tr.insertCell().textContent = 'This table has no fields yet.';
     return;
   }
   const owner = table.access === 'owner';
   const head = grid.createTHead().insertRow();
+  if (!table.fields.length) head.append(node('th', 'Row'));
   for (const field of table.fields) head.append(node('th', field.name));
   if (owner) head.append(node('th', 'Actions'));
   const body = grid.createTBody();
   function rowEditor(row, index) {
     const tr = body.insertRow(),
       inputs = new Map();
+    if (!table.fields.length) tr.insertCell().textContent = String(index + 1);
     for (const field of table.fields) {
       const td = tr.insertCell(),
         value = row?.values[field.id] ?? '';
@@ -231,7 +246,8 @@ function renderRows(table, rows) {
     if (!owner) return;
     const button = node('button', row ? 'Save changes' : 'Add row');
     button.className = row ? 'secondary' : '';
-    tr.insertCell().append(button);
+    const actions = tr.insertCell();
+    if (table.fields.length) actions.append(button);
     action(button, 'click', async () => {
       const values = {};
       for (const [id, input] of inputs) {
@@ -242,9 +258,22 @@ function renderRows(table, rows) {
       await api(row ? base + '/' + row.id : base, row ? 'PATCH' : 'POST', { values });
       await refreshAfterWrite(row ? 'Changes saved.' : 'Row added.', () => openTable(table.id));
     });
+    if (row) {
+      const remove = node('button', 'Delete row');
+      remove.className = 'delete';
+      remove.setAttribute('aria-label', 'Delete row ' + (index + 1));
+      actions.append(remove);
+      action(remove, 'click', async () => {
+        if (!confirm('Permanently delete row ' + (index + 1) + ' from “' + table.name + '”?')) return;
+        await api('/v1/tables/' + table.id + '/rows/' + row.id, 'DELETE');
+        if (active?.id === table.id) {
+          await refreshAfterWrite('Row deleted.', () => openTable(table.id));
+        }
+      });
+    }
   }
   rows.forEach(rowEditor);
-  if (owner) rowEditor(null, rows.length);
+  if (owner && table.fields.length) rowEditor(null, rows.length);
 }
 
 function renderGrants(table, grants) {
