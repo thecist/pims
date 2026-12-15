@@ -11,10 +11,10 @@ PIMS gives people control of their data, its presentation, and who can access it
 - Publish the versioned OpenAPI contract from day one. The first-party renderer uses the same contract available to other clients. Keep a machine-readable spec and human-readable docs accessible from a running host.
 - Accept compatible renderers from any origin. The person chooses the renderer, and the host enforces access to the resource. Renderers may combine or group shared resources as they see fit. Make planned loss of access understandable to collaborators and distinguish it from a routine sign-in expiry.
 
-## First three demos
+## First three milestones
 
-1. **December 11, 2026 — local table app.** In the local renderer, create Inventory and Projects with different text fields and add and edit rows over HTTPS. Use the local Dockerized host with a separate PostgreSQL service. AWS deployment moved to the following week. Share Inventory with a person and Projects with an API client. Demonstrate an allowed read, a denied read on the other table, and denial on the next read after revocation. Replace the host container and reopen both tables with rows and grant state intact.
-2. **December 18 — author and publish types.** Author Duration and TagSet independently of the host. Publish signed, versioned releases to CodeArtifact. Fetch, verify and exercise exact versions from a separate program.
+1. **December 11, 2026 — local table app.** In the local renderer, create Inventory and Projects with different text fields and add and edit rows over HTTPS. Use the local Dockerized host with a separate PostgreSQL service. Share Inventory with a person and Projects with an API client. Demonstrate an allowed read, a denied read on the other table, and denial on the next read after revocation. Replace the host container and reopen both tables with rows and grant state intact.
+2. **December 14–16 — author and publish types.** Verified December 14. The independent TypeScript project `pims-types` published signed Duration and TagSet 1.0.0 releases to CodeArtifact. A separate program fetched, verified and exercised both archives. Offline npm installation also passed.
 3. **December 25 — install pinned types.** A replacement host verifies and installs pinned versions and digests. Repeat with a fresh container and the same database. Reject a changed archive before serving traffic.
 
 Start week one with a single working path: create Inventory and a text field, write a row, reopen the renderer, and read the row back through the documented API. These are acceptance criteria. Record actual implementation and demo status when verified.
@@ -29,10 +29,18 @@ Future design topics include additional database adapters, hosted multi-tenant i
 
 ## Resume the implementation
 
-Use the [README](README.md) for clean-checkout startup, token exchange, verification, storage portability and AWS deployment commands. The local HTTPS browser demo has passed against a separate PostgreSQL service, including next-request revocation and replacement of the actual host container. Production AWS, external PostgreSQL and identity-provider configuration are still pending. Keep that deployment status current as it is verified.
+Use the [README](README.md) for clean-checkout startup, token exchange, verification and storage portability. The local HTTPS browser demo has passed against a separate PostgreSQL service, including next-request revocation and replacement of the actual host container. AWS hosting for the PIMS host is deferred indefinitely. The next implementation milestone is pinned installation on a replacement host. Authentication, integration and demonstration follow in a later sprint.
 
 ## Week 2 design context
 
-Every data type must support merging so people can share a row or table regardless of its field types. Type authors define the merge semantics. A field can use type-declared settings such as conflict handling or display precision, and PIMS can separately require approval before a change takes effect. These are design decisions for future type work. The Week 2 demo remains publishing and independently verifying Duration and TagSet.
+The packages and independent verifier use TypeScript. Keep the type contract language independent and validate it at runtime. Version 1 uses `validate(value, settings)`, `interpret(current, input, settings)`, `apply(current, edit)`, `diff(previous, next)` and `merge(base, left, right, settings)`. Preserve the interpreted operation when recording intent. A snapshot diff reproduces a target value.
 
-The proposed merge API, review choices, offline edit batches and community conformance tests are still design proposals. For the original exchanges, use the **PIMS project continuity** entry in the maintainer's private Codex instructions. Keep this file's public decision summaries current and keep transcripts in the private archive.
+Each package ID derives from a signed creation record. Check its signing history, version, manifest and archive digests against independent pins. Maintain access to old releases. Discovery and verification of updates can be automatic. Existing fields require an intentional, authorized migration even for patch releases. Evaluate how updates could change validation, merge outcomes and historical replay before considering any automatic activation.
+
+An external setup tool should establish the first administrator and configure one default issuer. Plan for the administrator to add more providers later. Keep the synthetic identity selector confined to local demos and tests. Workspace owners and grants are identified by issuer and subject, so an existing store needs an explicit identity mapping when changing issuers.
+
+Renderers choose which types to recommend, search for, import or offer when creating fields. The host should honor the exact installed type on an existing field and support authorized installation of any compatible type independently of renderer recommendations.
+
+Every data type must support merging so people can share a row or table regardless of its field types. Type authors define the merge semantics. A field can use type-declared settings such as conflict handling or display precision, and PIMS can separately require approval before a change takes effect. The two released types treat the left edit as committed, then return an edit to apply to the current value or retain both proposals for review.
+
+Host review choices, offline edit batches and community conformance tests are still design proposals. For the original exchanges, use the **PIMS project continuity** entry in the maintainer's private Codex instructions. Keep this file's public decision summaries current and keep transcripts in the private archive.

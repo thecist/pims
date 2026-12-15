@@ -25,6 +25,8 @@ The local issuer provides three synthetic subjects for this demo. It runs in a s
 
 The [host API guide](http://127.0.0.1:8080/docs) includes a complete token exchange and Inventory read. The host serves [OpenAPI JSON](http://127.0.0.1:8080/openapi.json) from the same route definitions used for validation. A [versioned copy](docs/openapi.json) ships with the source.
 
+Owners can choose **Delete row** beside a saved row or **Delete table** below Sharing. Confirming a table deletion permanently removes its rows, fields, views and direct grants. Both actions require an owner session with `tables:write`.
+
 ### HTTPS and verification
 
 The local gateway provides HTTPS at `https://localhost:8443` using a locally generated certificate authority. These commands verify the certificate and query the host from a terminal.
@@ -106,6 +108,8 @@ The gateway obtains a certificate for the configured hostname. Check `https://YO
 
 ## Resume here
 
-The week-one browser, real PostgreSQL round trip, current permissions, host replacement and portable import were verified locally. AWS setup moved to the following week. The hosted demo still needs a selected VM and DNS name, an external database connection and production issuer configuration. Provider-enforced tenant isolation is a separate future demonstration. The local renderer currently accepts an external token pasted by the user.
+The week-one browser, real PostgreSQL round trip, current permissions, host replacement and portable import were verified locally. Hosting the PIMS API on AWS is deferred indefinitely. The local demo still uses a synthetic identity selector and a pasted token.
 
-The next agreed milestone is authoring and publishing signed, versioned `Duration` and `TagSet` packages on December 18. The December 25 milestone installs pinned versions on a replacement host. [Project working agreements](AGENTS.md)
+On December 14, the standalone TypeScript project `pims-types` published signed `duration@1.0.0` and `tag-set@1.0.0` releases to a private CodeArtifact repository. An independent verifier checked their signatures, identities and pinned digests, exercised both types, and rejected changed assets. Both archives installed offline. To repeat the offline check from the extracted release kit with Node.js 24 or newer and `tar`, run `node dist/verifier/verify.js 1.0.0 releases` in that kit.
+
+The host still uses `pims.text@1.0.0`. The December 25 target is pinned installation on a replacement host, including rejection of a changed archive before serving traffic. Authentication, integration and the demonstration move to a later sprint. [Project working agreements](AGENTS.md)
