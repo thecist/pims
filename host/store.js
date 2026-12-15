@@ -210,6 +210,18 @@ export class PostgresStore {
     }, ' ISOLATION LEVEL REPEATABLE READ READ ONLY');
   }
 
+  async deleteTable(session, id) {
+    await this.transaction(async (db) => {
+      await this.table(db, session, id, true);
+      await db.query('DELETE FROM pims_rows WHERE table_id=$1', [id]);
+      await db.query('DELETE FROM pims_fields WHERE table_id=$1', [id]);
+      await db.query('DELETE FROM pims_views WHERE table_id=$1', [id]);
+      await db.query('DELETE FROM pims_grants WHERE table_id=$1', [id]);
+      await db.query('DELETE FROM pims_sessions WHERE table_id=$1', [id]);
+      await db.query('DELETE FROM pims_tables WHERE id=$1', [id]);
+    });
+  }
+
   async addField(session, id, input) {
     return this.transaction(async (db) => {
       await this.table(db, session, id, true);
@@ -269,6 +281,14 @@ export class PostgresStore {
       );
       if (!result.rowCount) throw hidden();
       return result.rows[0];
+    });
+  }
+
+  async deleteRow(session, tableId, rowId) {
+    await this.transaction(async (db) => {
+      await this.table(db, session, tableId, true);
+      const result = await db.query('DELETE FROM pims_rows WHERE table_id=$1 AND id=$2', [tableId, rowId]);
+      if (!result.rowCount) throw hidden();
     });
   }
 

@@ -43,6 +43,43 @@ test('authorized table and field creates commit after expiry, and the next actio
   assert.deepEqual((await request(app, 'GET', tables + '/' + table.id + '/grants', observer)).grants, []);
 });
 
+test('owners can delete a row or an entire table within the scope of their session', async (t) => {
+  const start = await isolatedStore(t);
+  const { app } = await start(randomUUID(), 'owner');
+  const owner = await session(app, 'owner');
+  const reader = await session(app, 'reader');
+  const readOnly = await session(app, 'owner', 'tables:read');
+  const catalog = '/v1/tables';
+  const first = await request(app, 'POST', catalog, owner, { name: 'First' }, 201);
+  const second = await request(app, 'POST', catalog, owner, { name: 'Second' }, 201);
+  const base = catalog + '/' + first.id;
+  const other = catalog + '/' + second.id;
+  const scoped = await session(app, 'owner', allScopes, first.id);
+  const field = await request(app, 'POST', base + '/fields', owner, { name: 'Item' }, 201);
+  const row = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: 'A' } }, 201);
+  const kept = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: 'B' } }, 201);
+  const sibling = await request(app, 'POST', other + '/rows', owner, { values: {} }, 201);
+  await request(app, 'PUT', base + '/grants', owner, { subject: 'reader' });
+  const rowPath = base + '/rows/' + row.id;
+  for (const url of [rowPath, base]) {
+    await request(app, 'DELETE', url, undefined, undefined, 401);
+    await request(app, 'DELETE', url, reader, undefined, 403);
+    await request(app, 'DELETE', url, readOnly, undefined, 403);
+  }
+  await request(app, 'DELETE', other, scoped, undefined, 404);
+  await request(app, 'DELETE', base + '/rows/' + sibling.id, owner, undefined, 404);
+  await request(app, 'DELETE', rowPath, scoped, undefined, 204);
+  await request(app, 'DELETE', rowPath, scoped, undefined, 404);
+  assert.deepEqual((await request(app, 'GET', base + '/rows', reader)).rows, [kept]);
+  await request(app, 'DELETE', base, scoped, undefined, 204);
+  await request(app, 'DELETE', base, owner, undefined, 404);
+  await request(app, 'GET', base + '/rows', reader, undefined, 404);
+  assert.deepEqual((await request(app, 'GET', catalog, reader)).tables, []);
+  assert.deepEqual((await request(app, 'GET', other + '/rows', owner)).rows, [sibling]);
+  const manifest = await request(app, 'GET', '/v1/workspace/export', owner);
+  assert.deepEqual(manifest.tables.map((table) => table.id), [second.id]);
+});
+
 test('PostgreSQL keeps stable definitions, checks live grants, and imports data without authority', async (t) => {
   const start = await isolatedStore(t),
     workspaceId = randomUUID();

@@ -186,6 +186,12 @@ if (inventory) {
           <code>/grants/&lt;grant ID&gt;</code> to revoke access on the next request.
         </li>
       </ol>
+      <p>
+        An owner with <code>tables:write</code> can DELETE
+        <code>/v1/tables/&lt;table ID&gt;/rows/&lt;row ID&gt;</code> to permanently remove one row.
+        DELETE <code>/v1/tables/&lt;table ID&gt;</code> removes the table, rows, fields, views and direct
+        grants in one transaction. Both operations return 204 after commit.
+      </p>
       <h2>Portability</h2>
       <p>
         The owner can export <code>/v1/workspace/export</code>. Bootstrap an empty destination with the
