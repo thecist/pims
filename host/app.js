@@ -137,6 +137,16 @@ export async function buildApp(config, store) {
     store.describe(r.principal, r.params.tableId)
   );
   route(
+    'DELETE',
+    t,
+    'Permanently delete a table, its rows, fields, views and direct grants',
+    write,
+    table,
+    204,
+    { type: 'null' },
+    (r) => store.deleteTable(r.principal, r.params.tableId)
+  );
+  route(
     'POST',
     t + '/fields',
     'Add a text field',
@@ -189,6 +199,16 @@ export async function buildApp(config, store) {
     200,
     ref('Row'),
     (r) => store.writeRow(r.principal, r.params.tableId, r.body.values, r.params.rowId)
+  );
+  route(
+    'DELETE',
+    t + '/rows/:rowId',
+    'Permanently delete one row',
+    write,
+    { params: obj({ tableId: id, rowId: id }) },
+    204,
+    { type: 'null' },
+    (r) => store.deleteRow(r.principal, r.params.tableId, r.params.rowId)
   );
   route(
     'GET',
