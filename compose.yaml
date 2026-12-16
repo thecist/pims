@@ -5,9 +5,16 @@ x-host: &host
   image: pims-host:dev
   environment:
     PIMS_CONFIG: /etc/pims/config.json
+    PIMS_TYPES_DIR: /etc/pims/types
+    PIMS_TYPES_FINGERPRINT: ${PIMS_TYPES_FINGERPRINT:-}
     PIMS_DATABASE_URL: postgresql://pims:${PIMS_DEMO_DB_PASSWORD:?Run npm run demo:init first}@db:5432/pims
   volumes:
     - ./config/demo.json:/etc/pims/config.json:ro
+    - type: bind
+      source: ${PIMS_TYPES_DIR:-./config/no-types}
+      target: /etc/pims/types
+      read_only: true
+      bind: { create_host_path: false }
 
 services:
   db:

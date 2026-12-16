@@ -15,7 +15,7 @@ PIMS gives people control of their data, its presentation, and who can access it
 
 1. **December 11, 2026 — local table app.** In the local renderer, create Inventory and Projects with different text fields and add and edit rows over HTTPS. Use the local Dockerized host with a separate PostgreSQL service. Share Inventory with a person and Projects with an API client. Demonstrate an allowed read, a denied read on the other table, and denial on the next read after revocation. Replace the host container and reopen both tables with rows and grant state intact.
 2. **December 14–16 — author and publish types.** Verified December 14. The independent TypeScript project `pims-types` published signed Duration and TagSet 1.0.0 releases to CodeArtifact. A separate program fetched, verified and exercised both archives. Offline npm installation also passed.
-3. **December 25 — install pinned types.** A replacement host verifies and installs pinned versions and digests. Repeat with a fresh container and the same database. Reject a changed archive before serving traffic.
+3. **December 25 — install pinned types.** Verified early on December 15. Two fresh host containers on the same PostgreSQL service loaded identical signed releases from a restored copy and an independent installation. A changed archive stopped startup before the listener opened.
 
 Start week one with a single working path: create Inventory and a text field, write a row, reopen the renderer, and read the row back through the documented API. These are acceptance criteria. Record actual implementation and demo status when verified.
 
@@ -29,7 +29,9 @@ Future design topics include additional database adapters, hosted multi-tenant i
 
 ## Resume the implementation
 
-Use the [README](README.md) for clean-checkout startup, token exchange, verification and storage portability. The local HTTPS browser demo has passed against a separate PostgreSQL service, including next-request revocation and replacement of the actual host container. AWS hosting for the PIMS host is deferred indefinitely. The next implementation milestone is pinned installation on a replacement host. Authentication, integration and demonstration follow in a later sprint.
+Use the [README](README.md) for clean-checkout startup, token exchange, verification and storage portability. The local HTTPS browser demo has passed against a separate PostgreSQL service, including next-request revocation and replacement of the actual host container. AWS hosting for the PIMS host is deferred indefinitely. Authentication and integration testing are planned for a separate sprint this week. Scheduling a demonstration remains open.
+
+The [host installation guide](host/README.md#install-and-recover-data-types) covers the operator CLI, offline restoration and independent fingerprint. The host verifies the signed archives before listening. The registry supports independent versions and a fresh QuickJS runtime per call. Keep acquisition separate from computation and keep mutable state and imports private to each release. For identical inputs, settings and edits a type must behave the same with or without a network. Table fields and the renderer still use built-in text. Type installation does not migrate any field.
 
 ## Week 2 design context
 

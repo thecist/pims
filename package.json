@@ -13,7 +13,9 @@
     "demo:issuer": "node demo/issuer.js",
     "demo:token": "node demo/token.js",
     "openapi": "node scripts/openapi.js",
-    "test": "node --test test/contract.test.js",
+    "types:install": "node host/types/cli.js install",
+    "types:verify": "node host/types/cli.js verify",
+    "test": "node --test test/contract.test.js test/types.test.js",
     "test:postgres": "node --test test/postgres.test.js",
     "demo:init": "node demo/init.js",
     "demo:verify": "node --test test/replacement.test.js"
@@ -22,9 +24,12 @@
     "@fastify/cors": "11.4.3",
     "@fastify/formbody": "8.0.2",
     "@fastify/swagger": "9.10.0",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "fastify": "5.12.8",
     "jose": "6.3.1",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "quickjs-emscripten-core": "0.32.0",
+    "tar-stream": "3.3.0"
   },
   "devDependencies": {
     "playwright": "1.66.0"
