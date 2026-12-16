@@ -6,11 +6,6 @@ COPY demo/issuer.js demo/identity.html demo/
 USER node
 CMD ["node", "demo/issuer.js"]
 
-FROM base AS renderer
-COPY renderer renderer
-USER node
-CMD ["node", "renderer/serve.js"]
-
 FROM base AS host
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund

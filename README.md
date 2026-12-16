@@ -1,8 +1,14 @@
-# PIMS
+# PIMS host
 
-PIMS is a host API and a local table renderer. Attach PostgreSQL once and create logical tables in a workspace. Each table has its own fields, default view, rows and direct read grants. A replacement host can recover them using the same configuration and storage credential.
+PIMS serves the host API for workspaces, tables, views and access grants. Attach PostgreSQL once and create logical tables in a workspace. Each table has its own fields, default view, rows and direct read grants. A replacement host can recover them using the same configuration and storage credential.
 
-For a guided walk through a write, start with the [code tour](docs/code-tour.md). To run the components separately, see the [host startup guide](host/README.md) and the [renderer startup guide](renderer/README.md).
+Start with the [host guide](host/README.md) or [follow a write through the API](docs/code-tour.md). This checkout runs independently of the other projects.
+
+| Repository | Responsibility |
+| --- | --- |
+| [pims-types](https://github.com/thecist/pims-types) | Type implementations, signed identities, pins, contracts and examples |
+| [pims-cli](https://github.com/thecist/pims-cli) | Authoring, signing, publication, acquisition and installation |
+| [pims-renderers](https://github.com/thecist/pims-renderers) | Browser table client and offline type playground |
 
 ## Start the local demo
 
@@ -15,6 +21,8 @@ docker compose up --build -d --wait
 ```
 
 Compose uses pinned image digests and the host installs its locked npm dependencies. The initializer generates a random database password in the ignored `.env` file and preserves it on later runs. The local stack binds its published ports to loopback. PostgreSQL has its own service and named volume. The host container holds no durable state.
+
+To use the browser demo, start the table client from a separate [pims-renderers](https://github.com/thecist/pims-renderers) checkout with `npm start` or `docker compose up --build -d`. Use port 4173 for the browser acceptance test. The host API and its documentation are also usable on their own.
 
 1. Open the [local demo issuer](http://127.0.0.1:4100/), select `owner`, and copy the token.
 2. Open the [local renderer](http://127.0.0.1:4173/). Use the prefilled loopback host address, paste the token, and choose **Connect**. The renderer remembers the host and selected table. Closing the page clears the session token from memory.
@@ -47,7 +55,7 @@ npm run demo:verify
 
 - `npm test` checks the published API contract, external token verification, signed package installation, rollback and isolated type execution.
 - `npm run test:postgres` creates disposable schemas in the local demo database. It exercises field renames, concurrent edits, direct grants across workspaces, table-scoped sessions, and an atomic export/import into an independently bootstrapped destination.
-- `npm run demo:verify` drives the renderer over HTTPS, checks the edited Inventory row with an independent PostgreSQL connection, and tests two signed-in recipients. It verifies the next request after revocation, replaces just the host container, compares container IDs and reopens both tables. It leaves the example tables available to inspect. On a repeat run, example names receive a unique suffix when the originals already exist. An installed Edge or Chrome can be selected with `PIMS_BROWSER_CHANNEL=msedge` or `chrome` in the test process environment.
+- `npm run demo:verify` requires the separately running table client on port 4173. It drives the renderer over HTTPS, checks the edited Inventory row with an independent PostgreSQL connection, and tests two signed-in recipients. It verifies the next request after revocation, replaces just the host container, compares container IDs and reopens both tables. It leaves the example tables available to inspect. On a repeat run, example names receive a unique suffix when the originals already exist. An installed Edge or Chrome can be selected with `PIMS_BROWSER_CHANNEL=msedge` or `chrome` in the test process environment.
 
 ### Restart
 
@@ -62,11 +70,11 @@ This command replaces only the host while the database is running.
 docker compose up -d --wait --no-deps --force-recreate host
 ```
 
-Keep the database volume and its matching credential across restarts. To update the host and renderer from a changed checkout, run `docker compose up --build -d --wait`. After changing the API, run `npm run openapi` and `npm test` and include the resulting contract in the change.
+Keep the database volume and its matching credential across restarts. To update the host stack from a changed checkout, run `docker compose up --build -d --wait`. After changing the API, run `npm run openapi` and `npm test` and include the resulting contract in the change.
 
 ## Install pinned data types
 
-The [installation and recovery guide](host/README.md#install-and-recover-data-types) covers the offline installer, the read-only package directory and the independently stored fingerprint. The default configuration runs with built-in text alone. On a configured host, inspect the mounted packages and compare them with the expected fingerprint using `docker compose exec -T host npm run types:verify`.
+The [installation and recovery guide](host/README.md#install-and-recover-data-types) covers installation through `pims-cli`, the read-only package directory and the independently stored fingerprint. The default configuration runs with built-in text alone. On a configured host, inspect the mounted packages and compare them with the expected fingerprint using `docker compose exec -T host npm run types:verify`.
 
 ## Storage, permissions and portability
 
@@ -108,7 +116,7 @@ docker compose --env-file .env.host -f compose.host.yaml run --rm --no-deps host
 docker compose --env-file .env.host -f compose.host.yaml up -d
 ```
 
-The gateway obtains a certificate for the configured hostname. Check `https://YOUR_HOST/healthz`, `/docs` and `/openapi.json`. On the user's device, run `npm run renderer`, open the local renderer and enter the HTTPS host origin and an external token. Replay the two-table sharing demo. To replace that deployment’s host, run the same Compose invocation with `up -d --no-deps --force-recreate host` and reopen both tables.
+The gateway obtains a certificate for the configured hostname. Check `https://YOUR_HOST/healthz`, `/docs` and `/openapi.json`. On the user’s device, run `npm start` in `pims-renderers`, open the local renderer and enter the HTTPS host origin and an external token. Replay the two-table sharing demo. To replace that deployment’s host, run the same Compose invocation with `up -d --no-deps --force-recreate host` and reopen both tables.
 
 ## Resume here
 

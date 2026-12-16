@@ -23,15 +23,17 @@ Open the [health endpoint](http://127.0.0.1:8080/healthz) to check startup. The 
 
 Install from independently trusted pins and previously downloaded release directories. Each directory needs `manifest.json`, its detached Ed25519 signature `manifest.sig`, and `package.tgz`. The operator controls the files. The host needs no registry credentials. Keep the downloads and signing keys outside the host repository.
 
-For a sibling checkout of `pims-types` with the 1.0.0 downloads, run these commands from the PIMS root after `npm run demo:init`.
+With sibling [pims-cli](https://github.com/thecist/pims-cli) and [pims-types](https://github.com/thecist/pims-types) checkouts and the 1.0.0 downloads, run these commands from the PIMS root after `npm run demo:init`. The CLI is only needed when preparing packages. A host can start directly from a restored installation.
 
 ```sh
 npm ci --ignore-scripts
-npm run types:install -- .pims/types ../pims-types/pins/duration/1.0.0.json ../pims-types/downloads/duration/1.0.0 ../pims-types/pins/tag-set/1.0.0.json ../pims-types/downloads/tag-set/1.0.0
+npm --prefix ../pims-cli ci --ignore-scripts
+npm --prefix ../pims-cli run build
+node ../pims-cli/dist/cli.js types:install . .pims/types ../pims-types/pins/duration/1.0.0.json ../pims-types/downloads/duration/1.0.0 ../pims-types/pins/tag-set/1.0.0.json ../pims-types/downloads/tag-set/1.0.0
 npm run types:verify -- .pims/types
 ```
 
-The first argument selects the installation directory. Supply one or more pin and directory pairs in any order. Each pin selects an exact ID, version, archive digest and manifest digest. The installer keeps existing releases, accepts repeat installs and rejects changes to an existing ID and version. Another version can coexist. It publishes the lock by rename after every selected release passes verification. A failed batch may leave unused bundles, which the host ignores. If an interrupted installer leaves `types.lock.json.pending`, check that no writer is running before removing just that pending file.
+The first two arguments to `types:install` select the trusted host checkout and installation directory. Supply one or more pin and directory pairs in any order. Each pin selects an exact ID, version, archive digest and manifest digest. The installer keeps existing releases, accepts repeat installs and rejects changes to an existing ID and version. Another version can coexist. It publishes the lock by rename after every selected release passes verification. A failed batch may leave unused bundles, which the host ignores. If an interrupted installer leaves `types.lock.json.pending`, check that no writer is running before removing just that pending file.
 
 Compare the receipt with the trusted pins. Save the fingerprint separately from the package directory. Add these settings to the existing private `.env` for local Compose or `.env.host` for external Compose. Replace the example value with the full fingerprint from the approved installation. Keep the existing database settings.
 
@@ -61,6 +63,16 @@ Compose mounts the directory read-only. Each new host verifies the expected fing
 The current loader accepts self-contained ESM archives with a relative JavaScript entry point, local imports, a settings schema and five synchronous operations. It rejects scripts, external dependencies, duplicate paths, links and traversal. Verified files share storage by SHA-256 in memory. Each call gets its own QuickJS runtime with only its release's module map and JSON arguments. The guest has no host filesystem, credentials, network API, clock or random number source. Limits include 16 MiB of guest memory, a 250 ms interrupt deadline and 1 MiB each for serialized arguments and results.
 
 Host code can use `app.types.receipt.packages` and `app.types.run(pin, operation, ...args)`. The operator CLI handles installation. The table API and renderer currently expose built-in text. Installing a release leaves all existing fields untouched.
+
+### Local type tooling API 1
+
+[host/types/tooling.js](types/tooling.js) exposes a versioned Node module for trusted operator tools. It makes no database connection and provides no HTTP installation endpoint. An installation has a `types.lock.json` file with format `pims.types.v1` and an array of exact pins named `packages`. Bundle directories are `packages/<manifest digest hex>/`.
+
+- `verifyInstallation(directory, expected)` reads the active lock and returns a receipt. A supplied expected fingerprint must match.
+- `verifyCandidate(directory)` checks the same layout using `types.lock.json.pending`. Only the external installer may publish the candidate after verification succeeds.
+- `loadTypes(directory, expected)` returns the verified registry and its receipt for local parity checks.
+- `snapshot(directory, expected)` requires an approved fingerprint. It returns the receipt, release-local module maps and verified sources for offline tools. Keep these snapshots private when packages are private.
+- `createDriver(engine, digest, platform)` provides the same isolated execution rules for developer tools using the matching engine. Ordinary HTTP clients have no need for this adapter.
 
 ## Run against external services
 

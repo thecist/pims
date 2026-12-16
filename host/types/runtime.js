@@ -4,30 +4,34 @@ import { DefaultIntrinsics, Scope, newQuickJSWASMModuleFromVariant } from 'quick
 import wasm from '@jitl/quickjs-wasmfile-release-sync';
 import { sha256 } from './trust.js';
 
-const operations = ['validate', 'interpret', 'apply', 'diff', 'merge'];
-const intrinsics = { ...DefaultIntrinsics, Date: false, TypedArrays: false };
-const maxMessage = 1024 * 1024;
-
-function resolveModule(base, name) {
-  if (!name.startsWith('./') && !name.startsWith('../')) throw new Error('Local imports only.');
-  const path = posix.join(posix.dirname(base), name);
-  if (path.startsWith('../') || path.includes('\\')) throw new Error('Invalid module path.');
-  return path;
-}
-
-function evaluate(context, code, mode) {
-  const result = context.evalCode(code, 'pims-driver', { type: mode });
-  if (result.error) {
-    result.error.dispose();
-    throw new Error('Type execution failed or exceeded its limits.');
-  }
-  return result.value;
-}
-
 export async function createEngine() {
   const engine = await newQuickJSWASMModuleFromVariant(wasm);
   const binary = new URL(import.meta.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'));
   const digest = sha256(readFileSync(binary));
+  return createDriver(engine, digest, { posix, Buffer, DefaultIntrinsics, Scope });
+}
+
+// Keep the guest rules portable. Offline tooling supplies its own platform bindings.
+export function createDriver(engine, digest, { posix, Buffer, DefaultIntrinsics, Scope }) {
+  const operations = ['validate', 'interpret', 'apply', 'diff', 'merge'];
+  const intrinsics = { ...DefaultIntrinsics, Date: false, TypedArrays: false };
+  const maxMessage = 1024 * 1024;
+
+  function resolveModule(base, name) {
+    if (!name.startsWith('./') && !name.startsWith('../')) throw new Error('Local imports only.');
+    const path = posix.join(posix.dirname(base), name);
+    if (path.startsWith('../') || path.includes('\\')) throw new Error('Invalid module path.');
+    return path;
+  }
+
+  function evaluate(context, code, mode) {
+    const result = context.evalCode(code, 'pims-driver', { type: mode });
+    if (result.error) {
+      result.error.dispose();
+      throw new Error('Type execution failed or exceeded its limits.');
+    }
+    return result.value;
+  }
 
   function run(modules, entry, operation, args) {
     if (operation !== 'inspect' && !operations.includes(operation)) {
@@ -68,5 +72,5 @@ export async function createEngine() {
       return JSON.parse(json);
     });
   }
-  return { digest, run };
+  return { digest, run, operations };
 }
