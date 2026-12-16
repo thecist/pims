@@ -45,7 +45,7 @@ npx playwright install chromium
 npm run demo:verify
 ```
 
-- `npm test` checks the published API contract and external token verification.
+- `npm test` checks the published API contract, external token verification, signed package installation, rollback and isolated type execution.
 - `npm run test:postgres` creates disposable schemas in the local demo database. It exercises field renames, concurrent edits, direct grants across workspaces, table-scoped sessions, and an atomic export/import into an independently bootstrapped destination.
 - `npm run demo:verify` drives the renderer over HTTPS, checks the edited Inventory row with an independent PostgreSQL connection, and tests two signed-in recipients. It verifies the next request after revocation, replaces just the host container, compares container IDs and reopens both tables. It leaves the example tables available to inspect. On a repeat run, example names receive a unique suffix when the originals already exist. An installed Edge or Chrome can be selected with `PIMS_BROWSER_CHANNEL=msedge` or `chrome` in the test process environment.
 
@@ -63,6 +63,10 @@ docker compose up -d --wait --no-deps --force-recreate host
 ```
 
 Keep the database volume and its matching credential across restarts. To update the host and renderer from a changed checkout, run `docker compose up --build -d --wait`. After changing the API, run `npm run openapi` and `npm test` and include the resulting contract in the change.
+
+## Install pinned data types
+
+The [installation and recovery guide](host/README.md#install-and-recover-data-types) covers the offline installer, the read-only package directory and the independently stored fingerprint. The default configuration runs with built-in text alone. On a configured host, inspect the mounted packages and compare them with the expected fingerprint using `docker compose exec -T host npm run types:verify`.
 
 ## Storage, permissions and portability
 
@@ -112,4 +116,4 @@ The week-one browser, real PostgreSQL round trip, current permissions, host repl
 
 On December 14, the standalone TypeScript project `pims-types` published signed `duration@1.0.0` and `tag-set@1.0.0` releases to a private CodeArtifact repository. An independent verifier checked their signatures, identities and pinned digests, exercised both types, and rejected changed assets. Both archives installed offline. To repeat the offline check from the extracted release kit with Node.js 24 or newer and `tar`, run `node dist/verifier/verify.js 1.0.0 releases` in that kit.
 
-The host still uses `pims.text@1.0.0`. The December 25 target is pinned installation on a replacement host, including rejection of a changed archive before serving traffic. Authentication, integration and the demonstration move to a later sprint. [Project working agreements](AGENTS.md)
+On December 15, two fresh host containers verified identical Duration and TagSet installations against the same PostgreSQL service. One used a restored copy and the other used a separate install in reverse order. A changed archive stopped startup before the listener opened. All five type operations also ran in a disconnected container. Table fields and the renderer still use `pims.text@1.0.0`. Authentication and integration testing are planned for a separate sprint this week. [Project working agreements](AGENTS.md)

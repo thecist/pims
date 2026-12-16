@@ -9,13 +9,14 @@ import { ApiError } from './errors.js';
 
 const docs = readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8');
 
-export async function buildApp(config, store) {
+export async function buildApp(config, store, types) {
   const app = Fastify({
     bodyLimit: 8 * 1024 * 1024,
     ajv: {
       customOptions: { coerceTypes: false, removeAdditional: false, useDefaults: false }
     }
   });
+  if (types) app.decorate('types', types);
   const verify = verifier(config);
   await app.register(cors, {
     origin: '*',
