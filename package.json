@@ -9,12 +9,10 @@
   "scripts": {
     "start": "node host/main.js",
     "bootstrap": "node host/bootstrap.js",
-    "renderer": "node renderer/serve.js",
     "demo:issuer": "node demo/issuer.js",
     "demo:token": "node demo/token.js",
     "openapi": "node scripts/openapi.js",
-    "types:install": "node host/types/cli.js install",
-    "types:verify": "node host/types/cli.js verify",
+    "types:verify": "node host/types/verify.js",
     "test": "node --test test/contract.test.js test/types.test.js",
     "test:postgres": "node --test test/postgres.test.js",
     "demo:init": "node demo/init.js",

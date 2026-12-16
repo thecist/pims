@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import {
-  existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync
+  cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { gzipSync } from 'node:zlib';
 import { pack } from 'tar-stream';
-import { install } from '../host/types/install.js';
-import { bundlePath, loadTypes, readLock } from '../host/types/registry.js';
+import { snapshot, verifyCandidate } from '../host/types/tooling.js';
+import { bundlePath, loadTypes } from '../host/types/registry.js';
 import { encode, sha256 } from '../host/types/trust.js';
 
 function workingDirectory(t) {
@@ -72,25 +72,37 @@ async function release(directory, options = {}) {
     identity: { genesis, rotations }
   });
   const pin = { id, version, digest, manifestDigest: sha256(manifest) };
-  const pinPath = join(dir, 'pin.json');
-  writeFileSync(pinPath, encode(pin));
   writeFileSync(join(dir, 'manifest.json'), manifest);
   writeFileSync(join(dir, 'manifest.sig'), sign(null, manifest, signer.privateKey));
   writeFileSync(join(dir, 'package.tgz'), archive);
-  return { pair: [pinPath, dir], pin };
+  return { dir, pin };
 }
 
-test('independent releases, identical bytes and repeatable installation in either order', async t => {
+// A fixture represents the read-only layout the host receives from any installer.
+async function mount(directory, releases, filename = 'types.lock.json') {
+  mkdirSync(join(directory, 'packages'), { recursive: true });
+  for (const { dir, pin } of releases) cpSync(dir, bundlePath(directory, pin), { recursive: true });
+  const packages = releases.map(r => r.pin);
+  writeFileSync(join(directory, filename), encode({ format: 'pims.types.v1', packages }));
+  if (filename === 'types.lock.json.pending') return verifyCandidate(directory);
+  return (await loadTypes(directory)).receipt;
+}
+
+test('identical bytes and repeatable host loading in either lock order', async t => {
   const dir = workingDirectory(t);
   const a = await release(dir);
   const b = await release(dir);
   const first = join(dir, 'first');
   const other = join(dir, 'other');
-  const alone = await install(first, [a.pair]);
+  const alone = await mount(first, [a]);
   assert.equal(alone.packages.length, 1);
-  const together = await install(first, [b.pair, a.pair]);
-  assert.deepEqual(together, await install(other, [b.pair, a.pair]));
-  assert.deepEqual(readFileSync(join(first, 'types.lock.json')), readFileSync(join(other, 'types.lock.json')));
+  const together = await mount(first, [a, b]);
+  assert.deepEqual(together, await mount(other, [b, a]));
+  const exported = await snapshot(first, together.fingerprint);
+  assert.equal(exported.sources.length, 2);
+  assert.equal(exported.releases.length, 2);
+  assert.equal(exported.receipt.fingerprint, together.fingerprint);
+  await assert.rejects(snapshot(first, alone.fingerprint), /fingerprint/);
   assert.equal(together.fileCount, 6);
   assert.equal(together.uniqueFiles, 3);
   assert.notEqual(alone.fingerprint, together.fingerprint);
@@ -119,21 +131,19 @@ test('old and new releases coexist across signing and recovery rotations', async
     author, version: '2.0.0', rotations: [change, reset], signer: third,
     code: source.replace('current + edit.input', 'current * edit.input')
   });
-  await install(dir, [a.pair, b.pair]);
+  await mount(dir, [a, b]);
   const { run } = await loadTypes(dir);
   assert.equal(run(a.pin, 'apply', 2, { input: 3 }), 5);
   assert.equal(run(b.pin, 'apply', 2, { input: 3 }), 6);
-  const conflict = await release(dir, { author, code: source + '\n' });
-  await assert.rejects(install(dir, [conflict.pair]), /Cannot replace/);
   const broken = await release(dir, { author, version: '3.0.0', rotations: [reset], signer: third });
-  await assert.rejects(install(dir, [broken.pair]), /Broken key history/);
-  assert.equal(readLock(join(dir, 'types.lock.json')).length, 2);
+  await assert.rejects(mount(dir, [broken], 'types.lock.json.pending'), /Broken key history/);
+  assert.equal((await loadTypes(dir)).receipt.packages.length, 2);
 });
 
 test('changed or missing release bytes and lock changes fail closed', async t => {
   const dir = workingDirectory(t);
   const a = await release(dir);
-  const { fingerprint } = await install(dir, [a.pair]);
+  const { fingerprint } = await mount(dir, [a]);
   await assert.rejects(loadTypes(dir, ''), /fingerprint/);
   for (const name of ['manifest.json', 'manifest.sig', 'package.tgz']) {
     const path = join(bundlePath(dir, a.pin), name);
@@ -157,11 +167,11 @@ test('changed or missing release bytes and lock changes fail closed', async t =>
   assert.equal((await loadTypes(undefined, '')).receipt.packages.length, 0);
 });
 
-test('failed batches leave the active lock intact and release the writer lock', async t => {
+test('candidate preflight rejects invalid packages without changing the active installation', async t => {
   const dir = workingDirectory(t);
   const a = await release(dir);
   const b = await release(dir);
-  const original = await install(dir, [a.pair]);
+  const original = await mount(dir, [a]);
   for (const options of [
     { code: source.replace('merge(', 'other(') },
     { code: source.replace('properties: {}', 'properties: []') },
@@ -174,11 +184,10 @@ test('failed batches leave the active lock intact and release the writer lock', 
     { extra: [{ name: 'package/x', type: 'symlink', linkname: '../outside.js' }] }
   ]) {
     const bad = await release(dir, options);
-    await assert.rejects(install(dir, [b.pair, bad.pair]));
+    await assert.rejects(mount(dir, [b, bad], 'types.lock.json.pending'));
     assert.deepEqual((await loadTypes(dir)).receipt, original);
-    assert.equal(existsSync(join(dir, 'types.lock.json.pending')), false);
   }
-  assert.equal((await install(dir, [b.pair])).packages.length, 2);
+  assert.equal((await mount(dir, [a, b], 'types.lock.json.pending')).packages.length, 2);
 });
 
 test('calls get JSON only, no ambient access, and bounded execution', async t => {
@@ -188,8 +197,9 @@ test('calls get JSON only, no ambient access, and bounded execution', async t =>
     'return [typeof process, typeof require, typeof fetch, typeof Date, typeof Math.random,',
     '  typeof WebSocket, typeof performance, typeof setTimeout, typeof globalThis.crypto];'
   ].join('\n'));
-  const { pair, pin } = await release(dir, { code });
-  await install(dir, [pair]);
+  const item = await release(dir, { code });
+  const { pin } = item;
+  await mount(dir, [item]);
   const { run } = await loadTypes(dir);
   assert.deepEqual(run(pin, 'apply', 0, {}), Array(9).fill('undefined'));
   assert.throws(() => run(pin, 'apply', 1, {}), /exceeded/);

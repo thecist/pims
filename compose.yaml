@@ -61,11 +61,6 @@ services:
       - demo_tls:/data
     ports:
       - "127.0.0.1:8443:443"
-  renderer:
-    build: { context: ., target: renderer }
-    environment: { PIMS_RENDERER_BIND: "0.0.0.0" }
-    ports:
-      - "127.0.0.1:4173:4173"
 
 volumes:
   database:

@@ -19,10 +19,6 @@ function read(path, limit) {
   return bytes;
 }
 
-export function readPin(path) {
-  return checkPin(JSON.parse(utf8.decode(read(path, 4096))));
-}
-
 function checkPin(pin) {
   if (!pin || Object.keys(pin).sort().join() !== 'digest,id,manifestDigest,version' ||
       ![pin.id, pin.digest, pin.manifestDigest].every(d => typeof d === 'string' && digestPattern.test(d)) ||
@@ -116,7 +112,7 @@ export function sortedPins(pins) {
 
 // The operator can verify a candidate without an expectation. The host always passes
 // an independent fingerprint, with the empty string reserved for zero installed types.
-export async function loadTypes(directory, expected, filename = 'types.lock.json') {
+export async function loadTypes(directory, expected, filename = 'types.lock.json', onVerified) {
   const pins = directory === undefined ? [] : sortedPins(readLock(join(directory, filename)));
   const engine = pins.length ? await createEngine() : null;
   const engineDigest = engine?.digest ?? null;
@@ -140,6 +136,7 @@ export async function loadTypes(directory, expected, filename = 'types.lock.json
         typeof schema.additionalProperties !== 'boolean') {
       throw new Error('Invalid settings schema.');
     }
+    onVerified?.({ pin, manifest, entry, modules });
     packages.push({ ...pin, name: manifest.name, settingsSchema: schema });
     releases.set(releaseKey(pin), { pin, invoke });
   }

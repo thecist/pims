@@ -21,6 +21,10 @@ Start week one with a single working path: create Inventory and a text field, wr
 
 ## Working agreements
 
+After the initial commit on `main`, start each change on a branch from `main` for review through a pull request. Keep local credentials, generated releases and private conversations out of Git.
+
+This repository owns the API, storage, runtime, server verification and host demo infrastructure. Keep collection source and contract experiments in `pims-types`, release and installation tools in `pims-cli`, and clients and the offline playground in `pims-renderers`.
+
 Push back when a proposal makes ordinary users understand infrastructure, creates two authoritative copies of the same data, or adds a service or dependency before there is a concrete need. Explain the tradeoff and suggest a simpler way to deliver the behavior. Bring up earlier decisions and open questions when they affect current work.
 
 Keep public instructions, run commands, verified milestones and open decisions current in the repository so a new contributor or chat can resume from a clean checkout. Keep private conversations and credentials outside the repository.
@@ -45,4 +49,4 @@ Renderers choose which types to recommend, search for, import or offer when crea
 
 Every data type must support merging so people can share a row or table regardless of its field types. Type authors define the merge semantics. A field can use type-declared settings such as conflict handling or display precision, and PIMS can separately require approval before a change takes effect. The two released types treat the left edit as committed, then return an edit to apply to the current value or retain both proposals for review.
 
-Host review choices, offline edit batches and community conformance tests are still design proposals. For the original exchanges, use the **PIMS project continuity** entry in the maintainer's private Codex instructions. Keep this file's public decision summaries current and keep transcripts in the private archive.
+The draft API with configured descriptions and ordered edit histories lives in `pims-types`. The host continues to support signed API 1.0.0. Keep field migrations explicit and preserve all old pins.
