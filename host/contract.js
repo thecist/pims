@@ -14,7 +14,7 @@ export const subject = { type: 'string', minLength: 1, maxLength: 255, pattern: 
 export const attrs = { type: 'object', additionalProperties: true };
 const str = { type: 'string' };
 const exact = (value) => ({ type: 'string', enum: [value] });
-export const permission = {type: 'string', enum: ['read','propose','review']};
+export const permission = exact('read');
 const digest = { type: 'string', pattern: '^sha256:[0-9a-f]{64}$' };
 export const pin = obj({ id: digest, version: str, digest, manifestDigest: digest });
 export const binding = obj({
@@ -40,8 +40,8 @@ export const schemas = {
   ] },
   Decision: obj({
     proposalId: id, revision, headVersion: natural,
-    action: { type: 'string', enum: ['approve', 'choose', 'replace', 'return', 'reject', 'withdraw'] },
-    choiceId: name, target: {}, reason: { type: 'string', maxLength: 1024 }
+    action: { type: 'string', enum: ['approve', 'choose', 'keep', 'acceptProposed', 'return', 'reject', 'withdraw'] },
+    choiceId: name, reason: { type: 'string', maxLength: 1024 }
   }, ['proposalId','revision','headVersion','action']),
   Cell: obj({ version: natural, state: attrs, history: array(attrs), proposals: array(ref('Receipt')) }),
   Receipt: obj({ proposalId: id, revision, author: attrs, submission: attrs,
@@ -61,18 +61,18 @@ export const schemas = {
   Row: obj({ id, values: ref('Values') }),
   Grant: {
     ...obj({ id, issuer: str, subject, permission }),
-    description: 'Direct access for one subject. Proposing and reviewing are separate from ordinary read access.'
+    description: 'Direct read-only access for one subject.'
   },
-  TableSummary: obj({ id, name, access: { type: 'string', enum: ['read', 'owner', 'propose', 'review'] } }),
+  TableSummary: obj({ id, name, access: { type: 'string', enum: ['read', 'owner'] } }),
   Table: obj({
     id,
     name,
-    access: { type: 'string', enum: ['read', 'owner', 'propose', 'review'] },
+    access: { type: 'string', enum: ['read', 'owner'] },
     fields: array(ref('Field')),
     views: array(ref('View'))
   }),
   Manifest: obj({
-    format: {type: 'string', enum: ['pims.workspace.v1', 'pims.workspace.v2']},
+    format: exact('pims.workspace.v3'),
     workspace: ref('Workspace'),
     tables: array(
       obj({
@@ -80,7 +80,12 @@ export const schemas = {
         name,
         fields: array(ref('Field')),
         views: { ...array(ref('View')), minItems: 1 },
-        rows: array(ref('Row'))
+        rows: array(obj({ id, values: ref('Values'), histories: array(obj({
+          fieldId: id, version: natural, entries: array(obj({version: revision, transition: attrs})),
+          proposals: array(obj({ proposalId: id, revision, author: obj({ issuer: str, subject }),
+            submission: obj({ request: ref('Proposal'), kind: str, edits: array({}) }), decision: { anyOf: [attrs, { type: 'null' }] } }))
+        })) })),
+        changes: array(obj({ event: attrs, author: { anyOf: [obj({ issuer: str, subject }), { type:'null' }] } }))
       })
     )
   }),

@@ -30,7 +30,7 @@ The legacy Compose project is a test fixture for the original HTTPS replacement 
 
 The [host API guide](http://127.0.0.1:8080/docs) includes a complete token exchange and Inventory read. The host serves [OpenAPI JSON](http://127.0.0.1:8080/openapi.json) from the same route definitions used for validation. A [versioned copy](docs/openapi.json) ships with the source.
 
-Owners can choose **Delete row** beside a saved row or **Delete table** below Sharing. Confirming a table deletion permanently removes its rows, fields, views and direct grants. Both actions require an owner session with `tables:write`.
+Row and table deletion are disabled while retention and recovery are designed. Direct grants are read-only. Owners can propose and approve their own changes. See [review safeguards](docs/review-checks.md).
 
 ### HTTPS and verification
 
@@ -83,9 +83,9 @@ See [typed fields and proposal review](docs/typed-cells.md) for the API 2 integr
 | Table | A logical table ID with one home workspace |
 | Field | A stable ID, name, position, attributes and built-in text or an exact API 2 binding with settings, presence and approval rules |
 | Row | One authoritative map of field IDs to JSON values. Renaming a field preserves its values |
-| Typed cell | Committed transitions with effective edits, attributed proposal revisions, decisions and a separate table change cursor |
+| Cell history | Text and typed checkpoints with smaller deltas. Typed versions preserve proposals, decisions and effective edits. |
 | View | Stable view ID and definition. The initial table view displays all fields in field order |
-| Direct grant | Read, propose or review access for an issuer and subject on one table. Other resources remain private |
+| Direct grant | Read-only access for an issuer and subject on one table. Other resources remain private |
 | Session | Digest of a short-lived opaque token, its principal, host audience, workspace, scopes and optional table limit |
 
 PostgreSQL-specific storage and transactions live in [the adapter](host/store.js). The [physical schema](host/schema.sql) is versioned with the host. The API and renderer use logical IDs. Sharing with a person or an API client uses the same grant operation. A recipient can open a shared resource without joining its home workspace. Each protected operation checks its session and current permissions. The default workspace and its owner are created by an explicit bootstrap command.
@@ -97,9 +97,9 @@ Moving to another compatible host takes four steps.
 1. As the source owner, GET `/v1/workspace/export` with a `tables:read` session. The manifest contains workspace, table, field, view and row IDs, definitions and values.
 2. Point the destination at an empty store, set its workspace ID to the exported ID, and bootstrap its verified owner. Select the issuer and audience appropriate to the destination.
 3. As that destination owner, POST the manifest to `/v1/workspace/import` with `tables:write`. The import runs in one transaction. A conflict or invalid field reference rolls it back.
-4. Grant destination recipients access explicitly. The manifest schema excludes owners, sessions, credentials and grants. An existing store retains its authoritative grants when a host is replaced.
+4. Grant destination recipients access explicitly. Past author and reviewer identities are attribution only. The manifest excludes ownership, sessions, credentials and grants. An existing store retains its authoritative grants when a host is replaced.
 
-Typed snapshots require matching installed pins at the destination. They carry current values and definitions. Keep the database to preserve proposals and history. The JSON import limit defaults to 8 MiB. A destination operator can set `manifestMaxBytes` in its host config for larger exports that fit in memory. The week-one renderer loads a table’s rows together.
+The `pims.workspace.v3` manifest carries complete cell histories, proposal revisions, decisions and ordered events. It requires matching installed pins. Back up the store and exact installation before upgrading. Run bootstrap with older writers stopped. Storage format 3 records the earliest known text value as a baseline and limits existing grants to read. Snapshot-only imports fail. The JSON import limit defaults to 8 MiB. A destination operator can set `manifestMaxBytes` in its host config for larger exports that fit in memory. The week-one renderer loads a table’s rows together.
 
 ## Run a host on AWS with external PostgreSQL
 

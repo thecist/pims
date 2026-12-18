@@ -164,8 +164,8 @@ if (inventory) {
       <h2 id="sharing">Create and share</h2>
       <p>
         A direct grant gives its recipient <strong>read access to one table</strong>, including its
-        fields, views and rows. Owners may grant <code>propose</code> or <code>review</code> permission
-        on that table. The workspace owner can also edit rows and fields and manage sharing.
+        fields, views and rows. Only the workspace owner can edit, propose, approve and manage sharing.
+        Owners may approve their own submissions.
         Session scopes limit which of those operations a client may call. For example, a reader
         requesting <code>tables:write</code> still receives 403 when editing a visible table.
         A table outside the caller’s visibility returns 404. The host checks the session and scope
@@ -199,17 +199,16 @@ if (inventory) {
         </li>
       </ol>
       <p>
-        An owner with <code>tables:write</code> can DELETE
-        <code>/v1/tables/&lt;table ID&gt;/rows/&lt;row ID&gt;</code> to permanently remove one row.
-        DELETE <code>/v1/tables/&lt;table ID&gt;</code> removes the table, rows, fields, views and direct
-        grants in one transaction. Both operations return 204 after commit.
+        Row and table deletion are disabled pending a recovery and retention design.
+        Revoking a grant and signing out remain available.
       </p>
       <h2>Portability</h2>
       <p>
         The owner can export <code>/v1/workspace/export</code>. Bootstrap an empty destination with the
         same workspace ID and a verified destination owner, then POST that file to
-        <code>/v1/workspace/import</code>. IDs, field attributes, type versions, views and rows move
-        together. Destination access requires explicit grants.
+        <code>/v1/workspace/import</code>. IDs, field attributes, type versions, views, rows,
+        version histories, proposals and decisions move together in <code>pims.workspace.v3</code>.
+        Attribution never grants authority. The destination owner shares explicitly.
       </p>
       <h2 id="endpoints">Endpoints</h2>
       <div id="routes"><a href="/openapi.json">Read the machine-readable contract</a></div>
@@ -221,7 +220,9 @@ if (inventory) {
         A missing key means empty. An explicit null must be valid for the configured type.
         Submit changes to installed fields as a <a href="#type-Proposal">Proposal</a> based on a cell
         version. Use a <a href="#type-Decision">Decision</a> to review a revision at the current head.
-        The table changes endpoint uses its own cursor for submissions and decisions as well as commits.
+        Conflict resolution can select the current or submitted value or an offered type choice.
+        A different edit needs its own proposal. GET <code>/versions/&lt;version&gt;</code> under
+        a cell to retrieve one historical value. The table changes endpoint uses its own cursor for submissions and decisions as well as commits.
       </p>
       <div id="models"><a href="/openapi.json">Read the schemas in the OpenAPI contract</a></div>
       <script>

@@ -64,21 +64,21 @@ CREATE TABLE IF NOT EXISTS pims_sessions (
 CREATE INDEX IF NOT EXISTS pims_session_expiry ON pims_sessions (expires_at);
 
 ALTER TABLE pims_grants ADD COLUMN IF NOT EXISTS permission text NOT NULL DEFAULT 'read'
-  CHECK (permission IN ('read','propose','review'));
+  CHECK (permission = 'read');
 
 -- A row remains the authoritative current value. These immutable records let
 -- reviewers reconstruct the exact base and replay the intervening transitions.
 CREATE TABLE IF NOT EXISTS pims_cell_versions (
-  row_id uuid REFERENCES pims_rows ON DELETE CASCADE,
-  field_id uuid REFERENCES pims_fields ON DELETE CASCADE,
+  row_id uuid REFERENCES pims_rows,
+  field_id uuid REFERENCES pims_fields,
   version integer CHECK (version > 0),
   transition jsonb NOT NULL,
   PRIMARY KEY (row_id, field_id, version)
 );
 CREATE TABLE IF NOT EXISTS pims_proposals (
-  table_id uuid REFERENCES pims_tables ON DELETE CASCADE,
-  row_id uuid NOT NULL REFERENCES pims_rows ON DELETE CASCADE,
-  field_id uuid NOT NULL REFERENCES pims_fields ON DELETE CASCADE,
+  table_id uuid REFERENCES pims_tables,
+  row_id uuid NOT NULL REFERENCES pims_rows,
+  field_id uuid NOT NULL REFERENCES pims_fields,
   proposal_id uuid,
   revision integer CHECK (revision > 0),
   author jsonb NOT NULL,
@@ -89,8 +89,45 @@ CREATE TABLE IF NOT EXISTS pims_proposals (
 CREATE INDEX IF NOT EXISTS pims_proposals_by_cell ON pims_proposals(row_id, field_id);
 CREATE TABLE IF NOT EXISTS pims_changes (
   cursor bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  table_id uuid NOT NULL REFERENCES pims_tables ON DELETE CASCADE,
+  table_id uuid NOT NULL REFERENCES pims_tables,
   event jsonb NOT NULL,
   author jsonb
 );
 CREATE INDEX IF NOT EXISTS pims_changes_by_table ON pims_changes(table_id, cursor);
+
+-- Upgrade the old schema once. Leave earlier typed versions and receipts intact.
+-- Removing cascading FKs keeps a mistaken future DELETE from erasing history.
+DO $migration$
+BEGIN
+  IF (SELECT version FROM pims_format WHERE singleton) IN (1,2) THEN
+    ALTER TABLE pims_cell_versions
+      DROP CONSTRAINT pims_cell_versions_row_id_fkey,
+      DROP CONSTRAINT pims_cell_versions_field_id_fkey,
+      ADD FOREIGN KEY (row_id) REFERENCES pims_rows,
+      ADD FOREIGN KEY (field_id) REFERENCES pims_fields;
+    ALTER TABLE pims_proposals
+      DROP CONSTRAINT pims_proposals_row_id_fkey,
+      DROP CONSTRAINT pims_proposals_field_id_fkey,
+      DROP CONSTRAINT pims_proposals_table_id_fkey,
+      ADD FOREIGN KEY (row_id) REFERENCES pims_rows,
+      ADD FOREIGN KEY (field_id) REFERENCES pims_fields,
+      ADD FOREIGN KEY (table_id) REFERENCES pims_tables;
+    ALTER TABLE pims_changes
+      DROP CONSTRAINT pims_changes_table_id_fkey,
+      ADD FOREIGN KEY (table_id) REFERENCES pims_tables;
+
+    -- Never revive a former proposal/review grant, even with an older client.
+    UPDATE pims_grants SET permission='read' WHERE permission <> 'read';
+    ALTER TABLE pims_grants DROP CONSTRAINT IF EXISTS pims_grants_permission_check,
+      ADD CONSTRAINT pims_grants_permission_check CHECK (permission='read');
+
+    INSERT INTO pims_cell_versions(row_id,field_id,version,transition)
+      SELECT r.id, f.id, 1, jsonb_build_object('kind','baseline','effectiveEdits','[]'::jsonb,
+        'state',jsonb_build_object('present',true,'value',r.cells->(f.id::text)))
+      FROM pims_rows r JOIN pims_fields f ON f.table_id=r.table_id
+      WHERE f.type_ref->>'id'='pims.text' AND r.cells ? (f.id::text)
+        AND NOT EXISTS (SELECT 1 FROM pims_cell_versions WHERE row_id=r.id AND field_id=f.id);
+    UPDATE pims_format SET version=3 WHERE singleton;
+  END IF;
+END
+$migration$;

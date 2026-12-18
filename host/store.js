@@ -5,6 +5,8 @@ import { conflict, forbidden, hidden, invalid, unauthenticated } from './errors.
 import { textType, defaultView } from './model.js';
 import { describeType, validateRow } from './types/fields.js';
 import { initializeRow, record } from './cells.js';
+import { recordText, rowState } from './history.js';
+import { exportHistory, importHistory, manifestFormat } from './portable.js';
 
 const ddl = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
@@ -12,9 +14,7 @@ const ddl = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 const owner = '(w.id = $1 AND w.owner_issuer = $2 AND w.owner_subject = $3)';
 const shared = `EXISTS (SELECT 1 FROM pims_grants g WHERE g.table_id = t.id
                   AND g.issuer = $2 AND g.subject = $3)`;
-const visibility = `SELECT t.id, t.name, CASE WHEN ${owner} THEN 'owner' ELSE
-  (SELECT permission FROM pims_grants g WHERE g.table_id=t.id AND g.issuer=$2 AND g.subject=$3)
-  END AS access
+const visibility = `SELECT t.id, t.name, CASE WHEN ${owner} THEN 'owner' ELSE 'read' END AS access
   FROM pims_tables t JOIN pims_workspaces w ON w.id = t.workspace_id
   WHERE (${owner} OR ${shared}) AND ($4::uuid IS NULL OR t.id = $4)`;
 
@@ -114,7 +114,7 @@ export class PostgresStore {
 
   async checkVersion(db) {
     const { rows } = await db.query('SELECT version FROM pims_format WHERE singleton');
-    if (![1, 2].includes(rows[0]?.version)) throw new Error('Unsupported PIMS storage format.');
+    if (rows[0]?.version !== 3) throw new Error('Unsupported PIMS storage format.');
   }
 
   async ready() {
@@ -123,11 +123,6 @@ export class PostgresStore {
       this.config.workspaceId
     ]);
     if (!result.rowCount) throw new Error('Bootstrap the configured workspace first.');
-    // A legacy store may still say format 1 until its first typed field. Ensure
-    // the operator has applied the additive schema before accepting any clients.
-    await this.pool.query(
-      'SELECT g.permission FROM pims_grants g, pims_cell_versions, pims_proposals, pims_changes LIMIT 0'
-    );
     const bindings = await this.pool.query(
       `SELECT DISTINCT f.type_ref FROM pims_fields f JOIN pims_tables t ON t.id=f.table_id
        WHERE t.workspace_id=$1 AND f.type_ref ? 'pin'`, [this.config.workspaceId]
@@ -237,18 +232,6 @@ export class PostgresStore {
     }, ' ISOLATION LEVEL REPEATABLE READ READ ONLY');
   }
 
-  async deleteTable(session, id) {
-    await this.transaction(async (db) => {
-      await this.table(db, session, id, true);
-      await db.query('DELETE FROM pims_rows WHERE table_id=$1', [id]);
-      await db.query('DELETE FROM pims_fields WHERE table_id=$1', [id]);
-      await db.query('DELETE FROM pims_views WHERE table_id=$1', [id]);
-      await db.query('DELETE FROM pims_grants WHERE table_id=$1', [id]);
-      await db.query('DELETE FROM pims_sessions WHERE table_id=$1', [id]);
-      await db.query('DELETE FROM pims_tables WHERE id=$1', [id]);
-    });
-  }
-
   async addField(session, id, input) {
     return this.transaction(async (db) => {
       await this.table(db, session, id, true);
@@ -264,7 +247,6 @@ export class PostgresStore {
           'SELECT 1 FROM pims_rows WHERE table_id=$1 LIMIT 1', [id])).rowCount) {
           throw conflict('Existing rows need an explicit backfill before a required field can be added.');
         }
-        await db.query('UPDATE pims_format SET version=2 WHERE version=1');
       }
       const { rows } = await db.query(
         'SELECT COALESCE(MAX(position), -1)+1 AS next FROM pims_fields WHERE table_id=$1',
@@ -314,6 +296,12 @@ export class PostgresStore {
         await record(db, id, { kind: 'row', rowId: newId });
         return { id: newId, values };
       }
+      const current = await db.query('SELECT cells FROM pims_rows WHERE id=$1 AND table_id=$2 FOR UPDATE',
+        [rowId,id]);
+      if (!current.rowCount) throw hidden();
+      for (const [fieldId,value] of Object.entries(values)) {
+        await recordText(db,rowId,fieldId,rowState(current.rows[0].cells,fieldId),value);
+      }
       const result = await db.query(
         `UPDATE pims_rows SET cells=cells || $3::jsonb WHERE id=$1 AND table_id=$2
         RETURNING id, cells AS values`,
@@ -322,15 +310,6 @@ export class PostgresStore {
       if (!result.rowCount) throw hidden();
       await record(db, id, { kind: 'row', rowId });
       return result.rows[0];
-    });
-  }
-
-  async deleteRow(session, tableId, rowId) {
-    await this.transaction(async (db) => {
-      await this.table(db, session, tableId, true);
-      const result = await db.query('DELETE FROM pims_rows WHERE table_id=$1 AND id=$2', [tableId, rowId]);
-      if (!result.rowCount) throw hidden();
-      await record(db, tableId, { kind: 'deleted', rowId });
     });
   }
 
@@ -349,6 +328,7 @@ export class PostgresStore {
   }
 
   async grant(session, id, subject, permission = 'read') {
+    if (permission !== 'read') throw forbidden();
     return this.transaction(async (db) => {
       await this.table(db, session, id, true);
       if (subject === session.subject) throw invalid('The workspace owner already has access.');
@@ -384,13 +364,14 @@ export class PostgresStore {
         table.fields = await fields(db, table.id);
         table.views = await views(db, table.id);
         table.rows = await rows(db, table.id);
+        await exportHistory(db,table);
       }
-      const typed = tables.some(t => t.fields.some(f => f.typeRef.pin));
-      return { format: typed ? 'pims.workspace.v2' : 'pims.workspace.v1', workspace, tables };
+      return { format: manifestFormat, workspace, tables };
     }, ' ISOLATION LEVEL REPEATABLE READ READ ONLY');
   }
 
   async importWorkspace(session, manifest) {
+    if (manifest.format !== manifestFormat) throw invalid('A complete workspace history is required.');
     return this.transaction(async (db) => {
       const workspace = await this.workspace(db, session, true);
       if (!workspace) throw forbidden();
@@ -411,11 +392,7 @@ export class PostgresStore {
           t.name
         ]);
         for (const [position, field] of t.fields.entries()) {
-          if (field.typeRef.pin) {
-            if (manifest.format !== 'pims.workspace.v2') throw invalid('Typed snapshots require format v2.');
-            describeType(this.types, field.typeRef);
-            await db.query('UPDATE pims_format SET version=2 WHERE version=1');
-          }
+          if (field.typeRef.pin) describeType(this.types, field.typeRef);
           await insertField(db, t.id, field, position);
         }
         for (const view of t.views) await insertView(db, t.id, view);
@@ -426,8 +403,8 @@ export class PostgresStore {
             t.id,
             row.values
           ]);
-          await initializeRow(db, row.id, t.fields, row.values);
         }
+        await importHistory(db,this.types,t);
       }
       return { tables: manifest.tables.length };
     });

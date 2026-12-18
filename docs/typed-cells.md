@@ -6,9 +6,9 @@ This is the first working API 2 integration. The wire format and approval polici
 
 Use [Cognito managed login](cognito.md) for the interactive walkthrough. Grant access using verified subject IDs. Usernames are display labels.
 
-1. Stop older writers to the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap adds the grants column and history tables. Existing grants default to read and existing fields keep their original type.
+1. Stop older writers to the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap moves the store to format 3. It restricts earlier elevated grants to read, records a baseline for pre-existing text values and preserves earlier typed versions and field bindings. Do not point older writers at this store.
 2. Install the desired signed packages with their independent pins and configure the fingerprint as described in the [host guide](../host/README.md#install-and-recover-data-types). The development tests use temporary signing identities. The ordinary text demo needs no installed packages.
-3. Start the host. Startup checks every API 2 binding in the configured workspace against the installation. A missing pin or rejected configuration prevents startup. Creating or importing a bound field advances the shared storage format to 2. Keep compatible writers on that database.
+3. Start the host. Startup checks every API 2 binding in the configured workspace against the installation. A missing pin or rejected configuration prevents startup.
 
 ## Bind a field
 
@@ -45,9 +45,9 @@ Let `cell` stand for `/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}`. GET th
 {"proposalId":"1dd29d43-4820-4584-bf9e-b32f1be3a60d","revision":1,"baseVersion":2,"inputs":["+15m"]}
 ```
 
-Use exactly one of `inputs`, `initialize` (a valid value for a previously absent cell) or `clear: true` (an optional present cell). A revision stores its original request, base, interpreted edits and proposed value. A retry with identical content recovers that receipt. A new revision increments the number and supersedes any undecided predecessor. Returned and partially accepted work can be revised explicitly. A final withdrawal, rejection or approval closes that proposal.
+Use exactly one of `inputs`, `initialize` (a valid value for a previously absent cell) or `clear: true` (an optional present cell). A revision stores the request, base version and original interpreted edits. The host reconstructs the base and proposed value for the receipt. A retry with identical content recovers that receipt. A new revision increments the number and supersedes any undecided predecessor. Returned and partially accepted work can be revised explicitly. A final withdrawal, rejection or approval closes that proposal.
 
-A reviewer reads the latest preview, then POSTs to `cell/decisions`.
+The owner reads the latest preview, then POSTs to `cell/decisions`.
 
 ```json
 {"proposalId":"1dd29d43-4820-4584-bf9e-b32f1be3a60d","revision":1,"headVersion":3,"action":"approve"}
@@ -55,15 +55,17 @@ A reviewer reads the latest preview, then POSTs to `cell/decisions`.
 
 A stale head or superseded revision returns 409. If a proposal to add 15 minutes started at 1,200 seconds on v2, the proposed value is 2,100. With 1,320 seconds on v3 the approved value becomes 2,220 on v4. The type supplies effective edits that replay from v3. The proposal keeps its original base and interpretation.
 
-- `manual` requires another person to review. `automatic` commits a complete Apply result. `allowPartial` also commits partial results, preserving the unresolved input indices in the receipt.
-- Reviewers can approve an available candidate, return work to the author, reject it, or choose a type-supplied resolution with `choose` and `choiceId`. For an edit needing review they may explicitly select a replacement with `replace` and `target`. Only that deliberate replacement uses a snapshot diff. The host replays and validates the result.
-- Use owner-managed grants with `permission` of `read` (default), `propose` or `review`. Owners may propose and review. Authors can withdraw pending work. Self-approval is forbidden. Submission and decisions require `tables:write` and current resource permission. The author's permission is rechecked at approval.
+- `manual` requires an explicit decision. An owner may approve their own submission. `automatic` commits a complete Apply result. `allowPartial` also commits partial results, preserving the unresolved input indices in the receipt.
+- A decision can approve an available candidate, return the revision, reject it or select an offered `choiceId` with `choose`. For an edit conflict on a present value, `keep` records the current value with an empty transition. `acceptProposed` uses the exact submitted value. The latter calls the type's diff to realize that target and verifies replay. Clients cannot supply a value on a decision. A different value requires a separate proposal.
+- All grants are read-only. A session scope can only restrict resource permissions. Only the owner with `tables:write` may submit or decide. Only an authorized author may withdraw. Approval rechecks the original author's current permission. Earlier proposals from a former collaborator remain attributed history. They confer no write permission.
 - GET `/v1/tables/{tableId}/changes?after=0` for up to 100 visible events. Continue with the returned string `nextCursor`. Treat it as opaque and keep it separately for each table and viewer. Submissions, withdrawals and decisions can advance it without a new cell version. Read the affected resources for details. After a change of identity or permissions, refresh the snapshot. There is no stream.
 
 ## Recovery and tests
 
-Replacing the host against the same PostgreSQL data and verified installation preserves proposals, decisions, versions, grants and sessions. Deleting a row removes its cell history and proposals. The `pims.workspace.v2` export is a portable snapshot of current data and definitions. Import validates the pins and values and starts fresh histories. Keep database backups for full recovery.
+GET `cell/versions/{version}` for a specific committed text or typed value. The current row remains authoritative. Version 1 and every 32 versions thereafter are full checkpoints. Between checkpoints the host stores a Unicode splice of canonical JSON when smaller, or a full value. A specific read needs at most 31 deltas. Edits supplied by the type are stored independently for merge and audit. Legacy full versions remain readable. An upgraded text cell starts with a labeled `baseline` when its earlier edits were never recorded. Prior overwritten values and previously deleted rows cannot be recovered from a current value.
+
+The owner-only `pims.workspace.v3` export includes a history for every field on every row, including absent cells, plus all submitted revisions, decisions and ordered change events. Import requires an empty workspace with the same ID and exact pins. It validates history, receipt links, interpretation, replay and current values in one transaction. Incomplete or snapshot-only imports fail. Destination ownership and grants remain independent. Historical issuer and subject fields never create accounts or access. Start a fresh change cursor after import. Preserve the full database and approved installation for operational recovery. Row and table deletion are disabled.
 
 Run `npm test` for the contract and registry checks. For `npm run test:postgres`, provide a disposable PostgreSQL database via `PIMS_TEST_DATABASE_URL` or the local Compose configuration. The tests sign short-lived tokens in process and publish only the temporary public key on loopback. To run the signed integration case, supply `PIMS_TEST_TYPES` and `PIMS_TEST_FINGERPRINT` for a verified installation containing API 2 Duration and TagSet.
 
-The first implementation reads complete cell histories and computes previews on demand. Large histories, automatic catch-up in the UI, portable revision history, migration and general input discovery remain open.
+Full cell reads and reconciliation still process whole histories. The single-version endpoint uses bounded replay. Automatic catch-up in the UI, field migration and general input discovery remain open.

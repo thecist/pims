@@ -112,6 +112,9 @@ export async function buildApp(config, store, types) {
   const action = operation => r => cellRequest(store, types, r.principal, r.params, operation, r.body);
   route('GET', cell, 'Read the cell history and visible proposal revisions', read,
     { params: cellParams }, 200, ref('Cell'), action('read'));
+  route('GET', cell + '/versions/:version', 'Read one committed cell version from a checkpoint', read,
+    { params: obj({ ...cellParams.properties, version: { type:'string', pattern:'^[1-9][0-9]{0,9}$' } }) },
+    200, attrs, action('version'));
   route('POST', cell + '/proposals', 'Submit an exact revision against a cell version', write,
     { params: cellParams, body: ref('Proposal') }, 200, ref('Receipt'), action('submit'));
   route('POST', cell + '/decisions', 'Decide or withdraw an exact revision at a known head', write,
@@ -169,16 +172,6 @@ export async function buildApp(config, store, types) {
     store.describe(r.principal, r.params.tableId)
   );
   route(
-    'DELETE',
-    t,
-    'Permanently delete a table, its rows, fields, views and direct grants',
-    write,
-    table,
-    204,
-    { type: 'null' },
-    (r) => store.deleteTable(r.principal, r.params.tableId)
-  );
-  route(
     'POST',
     t + '/fields',
     'Add a text field or bind an exact installed API 2 release',
@@ -233,16 +226,6 @@ export async function buildApp(config, store, types) {
     (r) => store.writeRow(r.principal, r.params.tableId, r.body.values, r.params.rowId)
   );
   route(
-    'DELETE',
-    t + '/rows/:rowId',
-    'Permanently delete one row',
-    write,
-    { params: obj({ tableId: id, rowId: id }) },
-    204,
-    { type: 'null' },
-    (r) => store.deleteRow(r.principal, r.params.tableId, r.params.rowId)
-  );
-  route(
     'GET',
     t + '/grants',
     'List the direct read grants on this table',
@@ -255,7 +238,7 @@ export async function buildApp(config, store, types) {
   route(
     'PUT',
     t + '/grants',
-    'Grant read, proposal or review access to one subject',
+    'Grant read-only access to one subject',
     manage,
     { params, body: obj({ subject, permission }, ['subject']) },
     200,
@@ -275,7 +258,7 @@ export async function buildApp(config, store, types) {
   route(
     'GET',
     '/v1/workspace/export',
-    'Export data and definitions as an owner',
+    'Export definitions, version histories and proposal records as an owner',
     read,
     {},
     200,

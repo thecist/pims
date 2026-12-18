@@ -28,6 +28,16 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
   assert.ok(token.requestBody.content['application/x-www-form-urlencoded']);
   assert.ok(spec.paths['/v1/tables/{tableId}/rows/{rowId}'].patch);
   assert.ok(spec.components.schemas.Manifest);
+  for (const path of ['/v1/tables/{tableId}','/v1/tables/{tableId}/rows/{rowId}']) {
+    assert.equal(spec.paths[path].delete, undefined);
+  }
+  const decision = spec.components.schemas.Decision;
+  assert.equal(decision.additionalProperties,false);
+  assert.equal(decision.properties.target,undefined);
+  assert.deepEqual(decision.properties.action.enum,
+    ['approve','choose','keep','acceptProposed','return','reject','withdraw']);
+  assert.deepEqual(spec.components.schemas.Grant.properties.permission.enum,['read']);
+  assert.deepEqual(spec.components.schemas.Manifest.properties.format.enum,['pims.workspace.v3']);
   for (const match of JSON.stringify(spec).matchAll(/"\$ref":"#\/components\/schemas\/([^"]+)"/g)) {
     assert.ok(spec.components.schemas[match[1]], 'Missing schema ' + match[1]);
   }

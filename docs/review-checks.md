@@ -1,0 +1,15 @@
+# Reviewing the host
+
+Check the actual branch diff against the applicable decision IDs before each PR update. Publish the observed behavior, result, gap and follow-up for each one. Use Compliant, Partial, Deviation or Deferred. Do not assume that a passing test establishes the desired behavior. Ask the maintainer before introducing policy changes.
+
+Run `npm test` and `npm run test:postgres` with both verified packages and their independent fingerprint as described in [typed fields](typed-cells.md). Check the run for skipped tests. Use an isolated store. Record the previous failing behavior for a regression.
+
+| ID | Expected outcome | Check |
+| --- | --- | --- |
+| AUTH-01, AUTH-02, AUTH-03 | Configured provider, no credentials in exported data, scope checks on complete requests and live permission checks | [Token and scope checks](../test/contract.test.js), [session tests](../test/postgres.test.js), [export tests](../test/decisions.test.js), [provider walkthrough](cognito.md) |
+| ACCESS-01, REVIEW-01, REVIEW-04, REVIEW-05 | Read-only grants, owner self-approval, only exact conflict choices, unchanged state on denial | [Decision tests](../test/decisions.test.js) and [signed review](../test/typed.test.js) |
+| REVIEW-02, REVIEW-03, FIELD-01, SYNC-01 | Exact revisions, distinct retries, type-defined partial results, required values, null, independent cursors | [Signed review](../test/typed.test.js) and [cursor checks](../test/decisions.test.js) |
+| HISTORY-01, HISTORY-02, HISTORY-03 | History survives transfer and restart, bounded version reads, deletion disabled | [History and upgrade](../test/history.test.js), [round trips](../test/typed.test.js) and [denied deletion](../test/postgres.test.js) |
+| PORT-01, TYPE-01, TYPE-02, TYPE-03 | Exact API 2 installation, independent host verification, isolated type calls, no field rebinding | [Registry](../test/types.test.js), [signed review](../test/typed.test.js), [host recovery](../host/README.md#install-and-recover-data-types) |
+
+Run the companion renderer's `npm run test:browser` for RENDER-01, including a supported field alongside a lookalike release. Test a configured real sign-in separately. Keep synthetic users inside automated fixtures. Preserve prior data and pins in separate backups when checking an upgrade.
