@@ -48,6 +48,62 @@ export async function exportHistory(db, table) {
   // Preserve event order and visibility. Cursor numbers are local to a store.
   table.changes = (await db.query(
     'SELECT event,author FROM pims_changes WHERE table_id=$1 ORDER BY cursor',[table.id])).rows;
+  checkProposalEvents(table);
+}
+
+// A private submission precedes its private outcome. A committed outcome
+// immediately follows the public version event in the same transaction.
+// Check both directions so dropping events cannot leave a valid-looking receipt.
+function checkProposalEvents(table) {
+  const pending = new Map();
+  const heads = new Map();
+  for (const row of table.rows) {
+    for (const cell of row.histories) {
+      if (!cell.proposals.length) continue;
+      const key = row.id + '/' + cell.fieldId;
+      const first = cell.entries[0]?.transition;
+      heads.set(key, first && !first.proposalId ? 1 : 0);
+      for (const p of cell.proposals) {
+        const id = p.proposalId + '/' + p.revision;
+        check(!pending.has(id));
+        pending.set(id, {key, receipt:p, submitted:false});
+      }
+    }
+  }
+
+  let committed;
+  for (const {event,author} of table.changes) {
+    const {kind,rowId,fieldId,proposalId,revision} = event;
+    if (proposalId === undefined) {
+      check(!committed && author === null);
+      if (kind === 'cell') committed = event;
+      else check(['field','row','permissions','deleted'].includes(kind));
+      continue;
+    }
+    check(typeof proposalId === 'string' && Number.isInteger(revision));
+    const id = proposalId + '/' + revision;
+    const entry = pending.get(id);
+    check(entry && entry.key === rowId + '/' + fieldId && equal(author,entry.receipt.author) &&
+      equal(event,{kind,rowId,fieldId,proposalId,revision}));
+    const {submission,decision} = entry.receipt;
+    const head = heads.get(entry.key);
+    if (kind === 'submitted') {
+      check(!committed && !entry.submitted && submission.request.baseVersion <= head &&
+        !pending.has(proposalId + '/' + (revision-1)));
+      entry.submitted = true;
+      if (!decision) pending.delete(id);
+      continue;
+    }
+    check(entry.submitted && decision && kind === decision.outcome && decision.headVersion === head);
+    if (decision.version !== undefined) {
+      check(decision.version === head+1 &&
+        equal(committed,{kind:'cell',rowId,fieldId,version:decision.version}));
+      heads.set(entry.key,decision.version);
+      committed = undefined;
+    } else check(!committed);
+    pending.delete(id);
+  }
+  check(!committed && pending.size === 0);
 }
 
 function checkReceipt(types, binding, history, receipt, previous) {
@@ -143,7 +199,7 @@ function validateCell(types, binding, cell, current) {
 // can silently turn a cleared or populated cell into a new first version.
 export async function importHistory(db, types, table) {
   const fields = new Map(table.fields.map(f => [f.id, f.typeRef]));
-  const recorded = new Map();
+  checkProposalEvents(table);
   for (const row of table.rows) {
     const remaining = new Set(fields.keys());
     for (const cell of row.histories) {
@@ -159,16 +215,11 @@ export async function importHistory(db, types, table) {
           `INSERT INTO pims_proposals (table_id,row_id,field_id,proposal_id,revision,author,submission,decision)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
           [table.id,row.id,cell.fieldId,p.proposalId,p.revision,p.author,p.submission,p.decision]);
-        recorded.set(p.proposalId + '/' + p.revision,{rowId:row.id,fieldId:cell.fieldId,author:p.author});
       }
     }
     check(remaining.size === 0);
   }
   for (const {event,author} of table.changes) {
-    if (event.proposalId) {
-      const ref = recorded.get(event.proposalId + '/' + event.revision);
-      check(ref && ref.rowId === event.rowId && ref.fieldId === event.fieldId && equal(author,ref.author));
-    }
     await db.query('INSERT INTO pims_changes(table_id,event,author) VALUES ($1,$2,$3)',
       [table.id,event,author]);
   }
