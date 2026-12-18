@@ -24,7 +24,7 @@ Open the [health endpoint](http://127.0.0.1:8080/healthz) to check startup. The 
 
 Install from independently trusted pins and previously downloaded release directories. Each directory needs `manifest.json`, its detached Ed25519 signature `manifest.sig`, and `package.tgz`. The operator controls the files. The host needs no registry credentials. Keep the downloads and signing keys outside the host repository.
 
-With sibling [pims-cli](https://github.com/thecist/pims-cli) and [pims-types](https://github.com/thecist/pims-types) checkouts and verified API 2 packages, run these commands from the PIMS root. The sample paths assume local 2.0.0 builds. They are unpublished. Use a fresh installation directory and keep older locks separately. The CLI is only needed when preparing packages. A host can start directly from a restored installation.
+With sibling [pims-cli](https://github.com/thecist/pims-cli) and [pims-types](https://github.com/thecist/pims-types) checkouts and verified API 2 packages, run these commands from the PIMS root. The sample paths use downloaded Duration and TagSet 2.0.0 releases. A test build with the same version can have a different signing identity and digest. Keep its pins and installation separate from the release. Use a fresh installation directory and keep older locks separately. The CLI is only needed when preparing packages. A host can start directly from a restored installation.
 
 ```sh
 npm ci --ignore-scripts

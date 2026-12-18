@@ -7,7 +7,7 @@ This is the first working API 2 integration. The wire format and approval polici
 Use [Cognito managed login](cognito.md) for the interactive walkthrough. Grant access using verified subject IDs. Usernames are display labels.
 
 1. Stop older writers to the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap adds the grants column and history tables. Existing grants default to read and existing fields keep their original type.
-2. Install the desired signed packages with their independent pins and configure the fingerprint as described in the [host guide](../host/README.md#install-and-recover-data-types). The development tests use temporary signing identities. There are no published 2.0.0 packages required for the ordinary text demo.
+2. Install the desired signed packages with their independent pins and configure the fingerprint as described in the [host guide](../host/README.md#install-and-recover-data-types). The development tests use temporary signing identities. The ordinary text demo needs no installed packages.
 3. Start the host. Startup checks every API 2 binding in the configured workspace against the installation. A missing pin or rejected configuration prevents startup. Creating or importing a bound field advances the shared storage format to 2. Keep compatible writers on that database.
 
 ## Bind a field
