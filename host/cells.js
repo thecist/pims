@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { conflict, forbidden, hidden, invalid } from './errors.js';
 import { empty, present, interpret, reconcile, resolution, materialize } from './types/fields.js';
+import { references, receiptIds, cellValues } from './ids.js';
 import { atVersion, expand, rowState, saveVersion } from './history.js';
 
 const principal = ({issuer, subject}) => ({issuer, subject});
@@ -25,7 +26,7 @@ export function changes(store, session, tableId, after) {
       `SELECT cursor::text AS token, event FROM pims_changes
        WHERE table_id=$1 AND cursor > $2 AND (author IS NULL OR $3 OR author=$4)
        ORDER BY cursor LIMIT 100`, [tableId, after, owner(table.access), principal(session)]);
-    return { changes: rows.map(row => ({ ...row.event, cursor: row.token })),
+    return { changes: rows.map(row => ({ ...references(row.event), cursor: row.token })),
       nextCursor: rows.at(-1)?.token ?? after };
   }, ' ISOLATION LEVEL REPEATABLE READ READ ONLY');
 }
@@ -48,9 +49,10 @@ async function loadCell(db, {tableId, rowId, fieldId}, requested) {
     'SELECT version,transition FROM pims_cell_versions WHERE row_id=$1 AND field_id=$2 ORDER BY version',
     [rowId, fieldId]);
   const history = expand(entries.rows);
-  const state = rowState(cells,fieldId);
+  const values = cellValues(cells);
+  const state = rowState(values,fieldId);
   if (!equal(history.at(-1)?.state ?? empty, state)) throw conflict('Cell history does not match the row.');
-  return { history, binding, state, version: history.length };
+  return { history, binding, state, version: history.length, values };
 }
 
 async function decide(db, types, ids, cell, actor, proposal, request, preview) {
@@ -65,9 +67,9 @@ async function decide(db, types, ids, cell, actor, proposal, request, preview) {
     const { candidate, effectiveEdits } = selected;
     const transition = { kind: submission.kind, proposalId, revision, state: candidate, effectiveEdits };
     await saveVersion(db,rowId,fieldId,next,cell.state,transition);
-    await db.query(
-      `UPDATE pims_rows SET cells=CASE WHEN $3 THEN cells || $4::jsonb ELSE cells - $2::text END WHERE id=$1`,
-      [rowId,fieldId,candidate.present,JSON.stringify({ [fieldId]: candidate.value })]);
+    if (candidate.present) cell.values[fieldId] = candidate.value;
+    else delete cell.values[fieldId];
+    await db.query('UPDATE pims_rows SET cells=$2 WHERE id=$1', [rowId,cell.values]);
     decision.version = next;
     decision.outcome = preview.kind === 'Partial' ? 'partial' : 'applied';
     if (preview.reason) decision.reason = preview.reason;
@@ -93,7 +95,7 @@ export function cellRequest(store, types, session, ids, operation, request) {
     const cell = await loadCell(db, ids);
     const { binding, history, state, version } = cell;
     if (!read && !binding.pin) throw invalid('Use PATCH to change built-in text.');
-    const restore = p => ({ ...p, submission: materialize(types,binding,history,p.submission) });
+    const restore = p => ({ ...receiptIds(p), submission: materialize(types,binding,history,p.submission) });
     const preview = p => reconcile(types, binding, p.submission, history);
     if (read) {
       const { rows } = await db.query(

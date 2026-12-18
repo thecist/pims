@@ -7,6 +7,7 @@ import { authorize, bearerDigest, exchange, verifier } from './auth.js';
 import { obj, array, ref, id, name, subject, attrs, schemas, binding, pin, permission, cellParams } from './contract.js';
 import { describeType } from './types/fields.js';
 import { cellRequest, changes } from './cells.js';
+import { references } from './ids.js';
 import { ApiError } from './errors.js';
 
 const docs = readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8');
@@ -90,6 +91,7 @@ export async function buildApp(config, store, types) {
       ...(scope ? { preValidation: authorize(store, scope) } : {}),
       ...(url === '/v1/workspace/import' ? { bodyLimit: config.manifestMaxBytes ?? 8388608 } : {}),
       handler: async (request, reply) => {
+        references(request.params);
         const value = await handler(request);
         return reply.code(status).send(value);
       }
@@ -109,7 +111,7 @@ export async function buildApp(config, store, types) {
     { body: obj({ pin, settings: attrs }) }, 200, obj({ valueSchema: attrs }),
     r => ({ valueSchema: describeType(types, r.body) }));
   const cell = t + '/rows/:rowId/cells/:fieldId';
-  const action = operation => r => cellRequest(store, types, r.principal, r.params, operation, r.body);
+  const action = operation => r => cellRequest(store, types, r.principal, r.params, operation, references(r.body));
   route('GET', cell, 'Read the cell history and visible proposal revisions', read,
     { params: cellParams }, 200, ref('Cell'), action('read'));
   route('GET', cell + '/versions/:version', 'Read one committed cell version from a checkpoint', read,

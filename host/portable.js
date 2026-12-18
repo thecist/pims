@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { invalid } from './errors.js';
 import { expand, rowState, saveVersion } from './history.js';
+import { tableIds } from './ids.js';
 import { empty, interpret, reconcile, replay, resolution, validate } from './types/fields.js';
 
 export const manifestFormat = 'pims.workspace.v3';
@@ -48,6 +49,8 @@ export async function exportHistory(db, table) {
   // Preserve event order and visibility. Cursor numbers are local to a store.
   table.changes = (await db.query(
     'SELECT event,author FROM pims_changes WHERE table_id=$1 ORDER BY cursor',[table.id])).rows;
+  table.changeCount = table.changes.length;
+  tableIds(table);
   checkProposalEvents(table);
 }
 
@@ -55,10 +58,19 @@ export async function exportHistory(db, table) {
 // immediately follows the public version event in the same transaction.
 // Check both directions so dropping events cannot leave a valid-looking receipt.
 function checkProposalEvents(table) {
+  check(table.changes.length === table.changeCount);
   const pending = new Map();
   const heads = new Map();
+  const rowEvents = new Map();
+  const text = new Set(table.fields.filter(f => !f.typeRef.pin).map(f => f.id));
   for (const row of table.rows) {
     for (const cell of row.histories) {
+      // One row PATCH can change several text fields. Unrecorded edits
+      // predating a legacy baseline have no corresponding events.
+      if (text.has(cell.fieldId)) {
+        const baseline = cell.entries[0]?.transition.kind === 'baseline' ? 1 : 0;
+        rowEvents.set(row.id, Math.max(rowEvents.get(row.id) ?? 0,cell.version-baseline));
+      }
       if (!cell.proposals.length) continue;
       const key = row.id + '/' + cell.fieldId;
       const first = cell.entries[0]?.transition;
@@ -77,7 +89,11 @@ function checkProposalEvents(table) {
     if (proposalId === undefined) {
       check(!committed && author === null);
       if (kind === 'cell') committed = event;
-      else check(['field','row','permissions','deleted'].includes(kind));
+      else if (kind === 'row' || kind === 'deleted') {
+        check(typeof rowId === 'string' && equal(event,{kind,rowId}));
+        if (kind === 'row' && rowEvents.has(rowId)) rowEvents.set(rowId,rowEvents.get(rowId)-1);
+      } else if (kind === 'field') check(typeof fieldId === 'string' && equal(event,{kind,fieldId}));
+      else check(equal(event,{kind:'permissions'}));
       continue;
     }
     check(typeof proposalId === 'string' && Number.isInteger(revision));
@@ -104,6 +120,7 @@ function checkProposalEvents(table) {
     pending.delete(id);
   }
   check(!committed && pending.size === 0);
+  for (const missing of rowEvents.values()) check(missing <= 0);
 }
 
 function checkReceipt(types, binding, history, receipt, previous) {
@@ -123,7 +140,15 @@ function checkReceipt(types, binding, history, receipt, previous) {
     typeof choice?.action === 'string');
   if (!['automatic','superseded'].includes(choice.action)) {
     check(choice.proposalId === proposalId && choice.revision === revision && choice.headVersion === headVersion);
-  } else check(equal(actor,author));
+    const allowed = ['proposalId','revision','headVersion','action','reason'];
+    if (choice.action === 'choose') {
+      check(typeof choice.choiceId === 'string' && choice.choiceId.trim() && [...choice.choiceId].length <= 160);
+      allowed.push('choiceId');
+    }
+    if (choice.action === 'replace') allowed.push('target');
+    check(Object.keys(choice).every(key => allowed.includes(key)) &&
+      (choice.reason === undefined || (typeof choice.reason === 'string' && [...choice.reason].length <= 1024)));
+  } else check(equal(actor,author) && equal(choice,{action:choice.action}));
   if (!['applied','partial'].includes(outcome)) {
     check(version === undefined && ['return','reject','withdraw','superseded'].includes(outcome) &&
       outcome === choice.action && (outcome !== 'withdraw' || equal(actor,author)));
