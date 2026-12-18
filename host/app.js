@@ -4,7 +4,9 @@ import formbody from '@fastify/formbody';
 import swagger from '@fastify/swagger';
 import { readFileSync } from 'node:fs';
 import { authorize, exchange, verifier } from './auth.js';
-import { obj, array, ref, id, name, subject, attrs, schemas } from './contract.js';
+import { obj, array, ref, id, name, subject, attrs, schemas, binding, pin, permission, cellParams } from './contract.js';
+import { describeType } from './types/fields.js';
+import { cellRequest, changes } from './cells.js';
 import { ApiError } from './errors.js';
 
 const docs = readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8');
@@ -100,6 +102,24 @@ export async function buildApp(config, store, types) {
   const t = '/v1/tables/:tableId';
   const params = obj({ tableId: id });
   const table = { params };
+  route('GET', '/v1/types', 'List the verified releases and their settings schemas', read,
+    {}, 200, obj({ packages: array(ref('Installation')) }),
+    () => ({ packages: types?.receipt.packages ?? [] }));
+  route('POST', '/v1/types/describe', 'Describe a configured API 2 value', read,
+    { body: obj({ pin, settings: attrs }) }, 200, obj({ valueSchema: attrs }),
+    r => ({ valueSchema: describeType(types, r.body) }));
+  const cell = t + '/rows/:rowId/cells/:fieldId';
+  const action = operation => r => cellRequest(store, types, r.principal, r.params, operation, r.body);
+  route('GET', cell, 'Read the cell history and visible proposal revisions', read,
+    { params: cellParams }, 200, ref('Cell'), action('read'));
+  route('POST', cell + '/proposals', 'Submit an exact revision against a cell version', write,
+    { params: cellParams, body: ref('Proposal') }, 200, ref('Receipt'), action('submit'));
+  route('POST', cell + '/decisions', 'Decide or withdraw an exact revision at a known head', write,
+    { params: cellParams, body: ref('Decision') }, 200, ref('Receipt'), action('decide'));
+  route('GET', t + '/changes', 'Catch up on authorized table changes using an independent cursor', read,
+    { params, querystring: obj({ after: { type: 'string', pattern: '^(0|[1-9][0-9]{0,18})$' } }, []) },
+    200, obj({ changes: array(attrs), nextCursor: { type: 'string' } }),
+    r => changes(store, r.principal, r.params.tableId, r.query.after ?? '0'));
   const body = ref('TokenRequest');
   route(
     'POST',
@@ -150,9 +170,9 @@ export async function buildApp(config, store, types) {
   route(
     'POST',
     t + '/fields',
-    'Add a text field',
+    'Add a text field or bind an exact installed API 2 release',
     write,
-    { params, body: obj({ name, attributes: attrs }, ['name']) },
+    { params, body: obj({ name, attributes: attrs, binding }, ['name']) },
     201,
     ref('Field'),
     (r) => store.addField(r.principal, r.params.tableId, r.body)
@@ -224,12 +244,12 @@ export async function buildApp(config, store, types) {
   route(
     'PUT',
     t + '/grants',
-    'Give the subject of the configured issuer read access',
+    'Grant read, proposal or review access to one subject',
     manage,
-    { params, body: obj({ subject }) },
+    { params, body: obj({ subject, permission }, ['subject']) },
     200,
     ref('Grant'),
-    (r) => store.grant(r.principal, r.params.tableId, r.body.subject)
+    (r) => store.grant(r.principal, r.params.tableId, r.body.subject, r.body.permission)
   );
   route(
     'DELETE',

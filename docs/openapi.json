@@ -51,26 +51,84 @@
         "additionalProperties": false
       },
       "TypeRef": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "enum": [
-              "pims.text"
-            ]
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "pims.text"
+                ]
+              },
+              "version": {
+                "type": "string",
+                "enum": [
+                  "1.0.0"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "version"
+            ],
+            "additionalProperties": false
           },
-          "version": {
-            "type": "string",
-            "enum": [
-              "1.0.0"
-            ]
+          {
+            "type": "object",
+            "properties": {
+              "pin": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "digest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  },
+                  "manifestDigest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version",
+                  "digest",
+                  "manifestDigest"
+                ],
+                "additionalProperties": false
+              },
+              "settings": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "approval": {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "automatic",
+                  "allowPartial"
+                ]
+              }
+            },
+            "required": [
+              "pin",
+              "settings",
+              "required",
+              "approval"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "id",
-          "version"
-        ],
-        "additionalProperties": false
+        ]
       },
       "Field": {
         "type": "object",
@@ -91,6 +149,10 @@
           },
           "typeRef": {
             "$ref": "#/components/schemas/TypeRef"
+          },
+          "valueSchema": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [
@@ -98,6 +160,271 @@
           "name",
           "attributes",
           "typeRef"
+        ],
+        "additionalProperties": false
+      },
+      "Installation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "version": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "manifestDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "apiVersion": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "settingsSchema": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "digest",
+          "manifestDigest",
+          "apiVersion",
+          "name",
+          "settingsSchema"
+        ],
+        "additionalProperties": false
+      },
+      "Proposal": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "proposalId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "baseVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "inputs": {
+                "type": "array",
+                "items": {},
+                "minItems": 1,
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "proposalId",
+              "revision",
+              "baseVersion",
+              "inputs"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "proposalId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "baseVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "initialize": {}
+            },
+            "required": [
+              "proposalId",
+              "revision",
+              "baseVersion",
+              "initialize"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "proposalId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "baseVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "clear": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              }
+            },
+            "required": [
+              "proposalId",
+              "revision",
+              "baseVersion",
+              "clear"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "Decision": {
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "headVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "choose",
+              "replace",
+              "return",
+              "reject",
+              "withdraw"
+            ]
+          },
+          "choiceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "\\S"
+          },
+          "target": {},
+          "reason": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "proposalId",
+          "revision",
+          "headVersion",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "Cell": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "state": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Receipt"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "state",
+          "history",
+          "proposals"
+        ],
+        "additionalProperties": false
+      },
+      "Receipt": {
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "author": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "submission": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preview": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "mine": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "proposalId",
+          "revision",
+          "author",
+          "submission",
+          "decision"
         ],
         "additionalProperties": false
       },
@@ -153,10 +480,8 @@
       },
       "Values": {
         "type": "object",
-        "additionalProperties": {
-          "type": "string",
-          "maxLength": 65536
-        }
+        "additionalProperties": true,
+        "description": "Field IDs map to JSON values. An absent key is empty. Use a cell proposal to change a typed value."
       },
       "Row": {
         "type": "object",
@@ -190,15 +515,24 @@
             "minLength": 1,
             "maxLength": 255,
             "pattern": "\\S"
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "read",
+              "propose",
+              "review"
+            ]
           }
         },
         "required": [
           "id",
           "issuer",
-          "subject"
+          "subject",
+          "permission"
         ],
         "additionalProperties": false,
-        "description": "Direct read access to the table in the request path for this issuer and subject."
+        "description": "Direct access for one subject. Proposing and reviewing are separate from ordinary read access."
       },
       "TableSummary": {
         "type": "object",
@@ -217,7 +551,9 @@
             "type": "string",
             "enum": [
               "read",
-              "owner"
+              "owner",
+              "propose",
+              "review"
             ]
           }
         },
@@ -245,7 +581,9 @@
             "type": "string",
             "enum": [
               "read",
-              "owner"
+              "owner",
+              "propose",
+              "review"
             ]
           },
           "fields": {
@@ -276,7 +614,8 @@
           "format": {
             "type": "string",
             "enum": [
-              "pims.workspace.v1"
+              "pims.workspace.v1",
+              "pims.workspace.v2"
             ]
           },
           "workspace": {
@@ -421,6 +760,388 @@
     }
   },
   "paths": {
+    "/v1/types": {
+      "get": {
+        "summary": "List the verified releases and their settings schemas",
+        "description": "Requires tables:read and current resource permission.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "packages": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Installation"
+                      }
+                    }
+                  },
+                  "required": [
+                    "packages"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/types/describe": {
+      "post": {
+        "summary": "Describe a configured API 2 value",
+        "description": "Requires tables:read and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pin": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      },
+                      "version": {
+                        "type": "string"
+                      },
+                      "digest": {
+                        "type": "string",
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      },
+                      "manifestDigest": {
+                        "type": "string",
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version",
+                      "digest",
+                      "manifestDigest"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "settings": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "pin",
+                  "settings"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "valueSchema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "valueSchema"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}": {
+      "get": {
+        "summary": "Read the cell history and visible proposal revisions",
+        "description": "Requires tables:read and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "rowId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "fieldId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cell"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}/proposals": {
+      "post": {
+        "summary": "Submit an exact revision against a cell version",
+        "description": "Requires tables:write and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proposal"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "rowId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "fieldId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}/decisions": {
+      "post": {
+        "summary": "Decide or withdraw an exact revision at a known head",
+        "description": "Requires tables:write and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "rowId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "fieldId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/changes": {
+      "get": {
+        "summary": "Catch up on authorized table changes using an independent cursor",
+        "description": "Requires tables:read and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,18})$"
+            },
+            "in": "query",
+            "name": "after",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "nextCursor": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "changes",
+                    "nextCursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/token": {
       "post": {
         "summary": "Exchange an external JWT for a temporary PIMS session",
@@ -635,7 +1356,7 @@
     },
     "/v1/tables/{tableId}/fields": {
       "post": {
-        "summary": "Add a text field",
+        "summary": "Add a text field or bind an exact installed API 2 release",
         "description": "Requires tables:write and current resource permission.",
         "requestBody": {
           "required": true,
@@ -653,6 +1374,60 @@
                   "attributes": {
                     "type": "object",
                     "additionalProperties": true
+                  },
+                  "binding": {
+                    "type": "object",
+                    "properties": {
+                      "pin": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^sha256:[0-9a-f]{64}$"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "digest": {
+                            "type": "string",
+                            "pattern": "^sha256:[0-9a-f]{64}$"
+                          },
+                          "manifestDigest": {
+                            "type": "string",
+                            "pattern": "^sha256:[0-9a-f]{64}$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "version",
+                          "digest",
+                          "manifestDigest"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "settings": {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "approval": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "automatic",
+                          "allowPartial"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "pin",
+                      "settings",
+                      "required",
+                      "approval"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -1035,7 +1810,7 @@
         }
       },
       "put": {
-        "summary": "Give the subject of the configured issuer read access",
+        "summary": "Grant read, proposal or review access to one subject",
         "description": "Requires grants:manage and current resource permission.",
         "requestBody": {
           "required": true,
@@ -1049,6 +1824,14 @@
                     "minLength": 1,
                     "maxLength": 255,
                     "pattern": "\\S"
+                  },
+                  "permission": {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "propose",
+                      "review"
+                    ]
                   }
                 },
                 "required": [
@@ -1072,7 +1855,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Direct read access to the table in the request path for this issuer and subject.",
+            "description": "Direct access for one subject. Proposing and reviewing are separate from ordinary read access.",
             "content": {
               "application/json": {
                 "schema": {

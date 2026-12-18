@@ -7,7 +7,7 @@ import { buildApp } from '../host/app.js';
 
 export const allScopes = 'tables:read tables:write grants:manage';
 export async function subjectToken(subject) {
-  const res = await fetch('http://127.0.0.1:4100/token/' + subject, {
+  const res = await fetch((process.env.PIMS_TEST_ISSUER || 'http://127.0.0.1:4100') + '/token/' + subject, {
     method: 'POST',
     redirect: 'error'
   });
@@ -25,6 +25,7 @@ export function tokenBody(token, scope = allScopes, resource) {
   return body;
 }
 export function demoDatabase() {
+  if (process.env.PIMS_TEST_DATABASE_URL) return process.env.PIMS_TEST_DATABASE_URL;
   if (existsSync('.env')) process.loadEnvFile('.env');
   const password = process.env.PIMS_DEMO_DB_PASSWORD;
   if (!password) throw Error('Initialize and start the local Compose demo first.');
@@ -50,13 +51,14 @@ export async function isolatedStore(t) {
       await admin.end();
     }
   });
-  return async (workspaceId, owner) => {
+  return async (workspaceId, owner, types) => {
     const config = JSON.parse(readFileSync(new URL('../config/demo.json', import.meta.url)));
     config.workspaceId = workspaceId;
-    config.identity.jwksUrl = 'http://127.0.0.1:4100/.well-known/jwks.json';
+    config.identity.issuer = process.env.PIMS_TEST_ISSUER || 'http://127.0.0.1:4100';
+    config.identity.jwksUrl = config.identity.issuer + '/.well-known/jwks.json';
     config.databaseUrl = url.href;
-    const store = new PostgresStore(config);
-    const app = await buildApp(config, store);
+    const store = new PostgresStore(config, types);
+    const app = await buildApp(config, store, types);
     services.push({ app, store });
     await store.bootstrap(owner);
     await store.ready();

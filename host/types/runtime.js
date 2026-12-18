@@ -33,8 +33,9 @@ export function createDriver(engine, digest, { posix, Buffer, DefaultIntrinsics,
     return result.value;
   }
 
-  function run(modules, entry, operation, args) {
-    if (operation !== 'inspect' && !operations.includes(operation)) {
+  function run(modules, entry, operation, args, apiVersion = '1.0.0') {
+    const required = apiVersion === '2.0.0' ? [...operations, 'describe'] : operations;
+    if (operation !== 'inspect' && !required.includes(operation)) {
       throw new Error('Unsupported type operation.');
     }
     const input = JSON.stringify(args);
@@ -57,7 +58,7 @@ export function createDriver(engine, digest, { posix, Buffer, DefaultIntrinsics,
         : 'machine[' + JSON.stringify(operation) + '](...JSON.parse(' + JSON.stringify(input) + '))';
       const code = [
         'import machine from ' + JSON.stringify(entry) + ';',
-        'for (const method of ' + JSON.stringify(operations) + ') {',
+        'for (const method of ' + JSON.stringify(required) + ') {',
         '  if (typeof machine[method] !== "function") throw Error("Missing operation");',
         '}',
         'const output = ' + call + ';',

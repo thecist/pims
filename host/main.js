@@ -11,7 +11,7 @@ const types = await loadTypes(process.env.PIMS_TYPES_DIR, process.env.PIMS_TYPES
   });
 const { fingerprint, packages } = types.receipt;
 console.log('Verified PIMS types ' + JSON.stringify({ fingerprint, count: packages.length }));
-const store = new PostgresStore(config);
+const store = new PostgresStore(config, types);
 try {
   await store.ready();
   const app = await buildApp(config, store, types);
