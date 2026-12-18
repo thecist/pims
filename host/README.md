@@ -60,9 +60,9 @@ Compose mounts the directory read-only. Each new host verifies the expected fing
 
 ### Runtime boundary
 
-The current loader accepts self-contained ESM archives with a relative JavaScript entry point, local imports, a settings schema and five synchronous operations. It rejects scripts, external dependencies, duplicate paths, links and traversal. Verified files share storage by SHA-256 in memory. Each call gets its own QuickJS runtime with only its release's module map and JSON arguments. The guest has no host filesystem, credentials, network API, clock or random number source. Limits include 16 MiB of guest memory, a 250 ms interrupt deadline and 1 MiB each for serialized arguments and results.
+The loader accepts self-contained ESM archives with a relative JavaScript entry point, local imports and a settings schema. API 1 has five synchronous operations. API 2 also requires `describe(settings)` and takes ordered histories for merge. The loader rejects scripts, external dependencies, duplicate paths, links and traversal. Verified files share storage by SHA-256 in memory. Each call gets its own QuickJS runtime with only its release's module map and JSON arguments. The guest has no host filesystem, credentials, network API, clock or random number source. Limits include 16 MiB of guest memory, a 250 ms interrupt deadline and 1 MiB each for serialized arguments and results.
 
-Host code can use `app.types.receipt.packages` and `app.types.run(pin, operation, ...args)`. The operator CLI handles installation. The table API and renderer currently expose built-in text. Installing a release leaves all existing fields untouched.
+Host code can use `app.types.receipt.packages` and `app.types.run(pin, operation, ...args)`. The operator CLI handles installation. See [typed fields and review](../docs/typed-cells.md) before upgrading a store. Bootstrap with the existing owner to add the review tables. Startup checks the workspace's bindings against the installation. Installing a release leaves all existing fields untouched.
 
 ### Local type tooling API 1
 

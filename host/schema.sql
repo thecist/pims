@@ -62,3 +62,35 @@ CREATE TABLE IF NOT EXISTS pims_sessions (
   expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pims_session_expiry ON pims_sessions (expires_at);
+
+ALTER TABLE pims_grants ADD COLUMN IF NOT EXISTS permission text NOT NULL DEFAULT 'read'
+  CHECK (permission IN ('read','propose','review'));
+
+-- A row remains the authoritative current value. These immutable records let
+-- reviewers reconstruct the exact base and replay the intervening transitions.
+CREATE TABLE IF NOT EXISTS pims_cell_versions (
+  row_id uuid REFERENCES pims_rows ON DELETE CASCADE,
+  field_id uuid REFERENCES pims_fields ON DELETE CASCADE,
+  version integer CHECK (version > 0),
+  transition jsonb NOT NULL,
+  PRIMARY KEY (row_id, field_id, version)
+);
+CREATE TABLE IF NOT EXISTS pims_proposals (
+  table_id uuid REFERENCES pims_tables ON DELETE CASCADE,
+  row_id uuid NOT NULL REFERENCES pims_rows ON DELETE CASCADE,
+  field_id uuid NOT NULL REFERENCES pims_fields ON DELETE CASCADE,
+  proposal_id uuid,
+  revision integer CHECK (revision > 0),
+  author jsonb NOT NULL,
+  submission jsonb NOT NULL,
+  decision jsonb,
+  PRIMARY KEY (table_id, proposal_id, revision)
+);
+CREATE INDEX IF NOT EXISTS pims_proposals_by_cell ON pims_proposals(row_id, field_id);
+CREATE TABLE IF NOT EXISTS pims_changes (
+  cursor bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  table_id uuid NOT NULL REFERENCES pims_tables ON DELETE CASCADE,
+  event jsonb NOT NULL,
+  author jsonb
+);
+CREATE INDEX IF NOT EXISTS pims_changes_by_table ON pims_changes(table_id, cursor);

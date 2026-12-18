@@ -14,12 +14,39 @@ export const subject = { type: 'string', minLength: 1, maxLength: 255, pattern: 
 export const attrs = { type: 'object', additionalProperties: true };
 const str = { type: 'string' };
 const exact = (value) => ({ type: 'string', enum: [value] });
+export const permission = {type: 'string', enum: ['read','propose','review']};
+const digest = { type: 'string', pattern: '^sha256:[0-9a-f]{64}$' };
+export const pin = obj({ id: digest, version: str, digest, manifestDigest: digest });
+export const binding = obj({
+  pin, settings: attrs, required: { type: 'boolean' },
+  approval: { type: 'string', enum: ['manual', 'automatic', 'allowPartial'] }
+});
+const natural = { type: 'integer', minimum: 0, maximum: 2147483647 };
+const revision = { ...natural, minimum: 1 };
+const fields = { id, name, attributes: attrs, typeRef: ref('TypeRef') };
+const proposal = { proposalId: id, revision, baseVersion: natural };
+export const cellParams = obj({ tableId: id, rowId: id, fieldId: id });
 
 export const schemas = {
   Error: obj({ error: str, error_description: str }),
   Workspace: obj({ id, name }),
-  TypeRef: obj({ id: exact(textType.id), version: exact(textType.version) }),
-  Field: obj({ id, name, attributes: attrs, typeRef: ref('TypeRef') }),
+  TypeRef: { anyOf: [obj({ id: exact(textType.id), version: exact(textType.version) }), binding] },
+  Field: obj({ ...fields, valueSchema: attrs }, Object.keys(fields)),
+  Installation: obj({ ...pin.properties, apiVersion: str, name: str, settingsSchema: attrs }),
+  Proposal: { oneOf: [
+    obj({ ...proposal, inputs: { ...array({}), minItems: 1, maxItems: 64 } }),
+    obj({ ...proposal, initialize: {} }),
+    obj({ ...proposal, clear: { type: 'boolean', const: true } })
+  ] },
+  Decision: obj({
+    proposalId: id, revision, headVersion: natural,
+    action: { type: 'string', enum: ['approve', 'choose', 'replace', 'return', 'reject', 'withdraw'] },
+    choiceId: name, target: {}, reason: { type: 'string', maxLength: 1024 }
+  }, ['proposalId','revision','headVersion','action']),
+  Cell: obj({ version: natural, state: attrs, history: array(attrs), proposals: array(ref('Receipt')) }),
+  Receipt: obj({ proposalId: id, revision, author: attrs, submission: attrs,
+    decision: { anyOf: [attrs, { type: 'null' }] }, preview: attrs, mine: { type: 'boolean' } },
+    ['proposalId','revision','author','submission','decision']),
   View: obj({
     id,
     name,
@@ -29,22 +56,23 @@ export const schemas = {
       columns: exact(defaultView.columns)
     })
   }),
-  Values: { type: 'object', additionalProperties: { type: 'string', maxLength: 65536 } },
+  Values: { type: 'object', additionalProperties: true,
+    description: 'Field IDs map to JSON values. An absent key is empty. Use a cell proposal to change a typed value.' },
   Row: obj({ id, values: ref('Values') }),
   Grant: {
-    ...obj({ id, issuer: str, subject }),
-    description: 'Direct read access to the table in the request path for this issuer and subject.'
+    ...obj({ id, issuer: str, subject, permission }),
+    description: 'Direct access for one subject. Proposing and reviewing are separate from ordinary read access.'
   },
-  TableSummary: obj({ id, name, access: { type: 'string', enum: ['read', 'owner'] } }),
+  TableSummary: obj({ id, name, access: { type: 'string', enum: ['read', 'owner', 'propose', 'review'] } }),
   Table: obj({
     id,
     name,
-    access: { type: 'string', enum: ['read', 'owner'] },
+    access: { type: 'string', enum: ['read', 'owner', 'propose', 'review'] },
     fields: array(ref('Field')),
     views: array(ref('View'))
   }),
   Manifest: obj({
-    format: exact('pims.workspace.v1'),
+    format: {type: 'string', enum: ['pims.workspace.v1', 'pims.workspace.v2']},
     workspace: ref('Workspace'),
     tables: array(
       obj({

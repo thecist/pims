@@ -78,14 +78,17 @@ The [installation and recovery guide](host/README.md#install-and-recover-data-ty
 
 ## Storage, permissions and portability
 
-| Resource | Durable representation in v1 |
+See [typed fields and proposal review](docs/typed-cells.md) for the API 2 integration, schema preparation, approval policies and recovery limits. Bootstrap an existing store with its configured owner before running this host. Existing text fields keep their bindings.
+
+| Resource | Durable representation |
 | --- | --- |
 | Workspace | Stable ID, display name and explicitly bootstrapped owner identified by issuer and subject |
 | Table | A logical table ID with one home workspace |
-| Field | A stable ID, display name, position, attributes and versioned type reference. Week one supports `pims.text@1.0.0` |
-| Row | One authoritative map of field IDs to text values. Renaming a field preserves its values |
+| Field | A stable ID, name, position, attributes and built-in text or an exact API 2 binding with settings, presence and approval rules |
+| Row | One authoritative map of field IDs to JSON values. Renaming a field preserves its values |
+| Typed cell | Committed transitions with effective edits, attributed proposal revisions, decisions and a separate table change cursor |
 | View | Stable view ID and definition. The initial table view displays all fields in field order |
-| Direct grant | Read access for an issuer and subject on one table. Other resources remain private |
+| Direct grant | Read, propose or review access for an issuer and subject on one table. Other resources remain private |
 | Session | Digest of a short-lived opaque token, its principal, host audience, workspace, scopes and optional table limit |
 
 PostgreSQL-specific storage and transactions live in [the adapter](host/store.js). The [physical schema](host/schema.sql) is versioned with the host. The API and renderer use logical IDs. Sharing with a person or an API client uses the same grant operation. A recipient can open a shared resource without joining its home workspace. Each protected operation checks its session and current permissions. The default workspace and its owner are created by an explicit bootstrap command.
@@ -99,7 +102,7 @@ Moving to another compatible host takes four steps.
 3. As that destination owner, POST the manifest to `/v1/workspace/import` with `tables:write`. The import runs in one transaction. A conflict or invalid field reference rolls it back.
 4. Grant destination recipients access explicitly. The manifest schema excludes owners, sessions, credentials and grants. An existing store retains its authoritative grants when a host is replaced.
 
-The JSON import limit defaults to 8 MiB. A destination operator can set `manifestMaxBytes` in its host config for larger exports that fit in memory. The week-one renderer loads a table’s rows together.
+Typed snapshots require matching installed pins at the destination. They carry current values and definitions. Keep the database to preserve proposals and history. The JSON import limit defaults to 8 MiB. A destination operator can set `manifestMaxBytes` in its host config for larger exports that fit in memory. The week-one renderer loads a table’s rows together.
 
 ## Run a host on AWS with external PostgreSQL
 
@@ -124,4 +127,6 @@ The week-one browser, real PostgreSQL round trip, current permissions, host repl
 
 On December 14, the standalone TypeScript project `pims-types` published signed `duration@1.0.0` and `tag-set@1.0.0` releases to a private CodeArtifact repository. An independent verifier checked their signatures, identities and pinned digests, exercised both types, and rejected changed assets. Both archives installed offline. To repeat the offline check from the extracted release kit with Node.js 24 or newer and `tar`, run `node dist/verifier/verify.js 1.0.0 releases` in that kit.
 
-On December 15, two fresh host containers verified identical Duration and TagSet installations against the same PostgreSQL service. One used a restored copy and the other used a separate install in reverse order. A changed archive stopped startup before the listener opened. All five type operations also ran in a disconnected container. Table fields and the renderer still use `pims.text@1.0.0`. Authentication and integration testing are planned for a separate sprint this week. [Project working agreements](AGENTS.md)
+On December 15, two fresh host containers verified identical Duration and TagSet installations against the same PostgreSQL service. One used a restored copy and the other used a separate install in reverse order. A changed archive stopped startup before the listener opened. All five type operations also ran in a disconnected container.
+
+On December 18, two fresh Node processes repeated the replacement and tamper checks with the split CLI and signed 1.0.0 releases. The API 2 integration was exercised separately with test-signed builds, PostgreSQL and three browser sessions. [Project working agreements](AGENTS.md)

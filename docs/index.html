@@ -153,7 +153,8 @@ if (inventory) {
       <h2 id="sharing">Create and share</h2>
       <p>
         A direct grant gives its recipient <strong>read access to one table</strong>, including its
-        fields, views and rows. The workspace owner can also edit rows and fields and manage sharing.
+        fields, views and rows. Owners may grant <code>propose</code> or <code>review</code> permission
+        on that table. The workspace owner can also edit rows and fields and manage sharing.
         Session scopes limit which of those operations a client may call. For example, a reader
         requesting <code>tables:write</code> still receives 403 when editing a visible table.
         A table outside the caller’s visibility returns 404. The host checks the session and scope
@@ -204,9 +205,12 @@ if (inventory) {
       <h2 id="types">Data types</h2>
       <p>
         These are the JSON types exposed by this host. Fields in a PIMS table have a separate
-        <a href="#type-TypeRef">TypeRef</a>. The current field type is <code>pims.text@1.0.0</code>.
-        A <a href="#type-Row">Row</a> maps stable field IDs to text values, so a field can be renamed
-        without changing its cells.
+        <a href="#type-TypeRef">TypeRef</a>. Choose built-in text or an installed API 2 pin from
+        <code>GET /v1/types</code>. A <a href="#type-Row">Row</a> maps stable field IDs to JSON values.
+        A missing key means empty. An explicit null must be valid for the configured type.
+        Submit changes to installed fields as a <a href="#type-Proposal">Proposal</a> based on a cell
+        version. Use a <a href="#type-Decision">Decision</a> to review a revision at the current head.
+        The table changes endpoint uses its own cursor for submissions and decisions as well as commits.
       </p>
       <div id="models"><a href="/openapi.json">Read the schemas in the OpenAPI contract</a></div>
       <script>
@@ -224,9 +228,10 @@ if (inventory) {
             return link;
           }
           if (schema.enum) return schema.enum.map((value) => JSON.stringify(value)).join(' | ');
-          if (schema.anyOf) {
+          if (Object.hasOwn(schema, 'const')) return JSON.stringify(schema.const);
+          if (schema.anyOf || schema.oneOf) {
             const union = element('span');
-            schema.anyOf.forEach((choice, i) => union.append(i ? ' | ' : '', typeSignature(choice)));
+            (schema.anyOf ?? schema.oneOf).forEach((choice, i) => union.append(i ? ' | ' : '', typeSignature(choice)));
             return union;
           }
           if (schema.type === 'array') return element('span', 'Array<', typeSignature(schema.items), '>');
@@ -242,7 +247,7 @@ if (inventory) {
           if (typeof schema.additionalProperties === 'object') {
             return element('span', 'Record<string, ', typeSignature(schema.additionalProperties), '>');
           }
-          return schema.format ? schema.type + ' (' + schema.format + ')' : schema.type;
+          return schema.format ? schema.type + ' (' + schema.format + ')' : schema.type ?? 'JSON';
         }
 
         function renderModel(name, schema) {

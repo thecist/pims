@@ -68,7 +68,7 @@ async function release(directory, options = {}) {
   const digest = sha256(archive);
   const { id, genesis } = author;
   const manifest = encode({
-    format: 'pims.datatype.v1', apiVersion: '1.0.0', version, name, id, digest,
+    format: 'pims.datatype.v1', apiVersion: options.apiVersion ?? '1.0.0', version, name, id, digest,
     identity: { genesis, rotations }
   });
   const pin = { id, version, digest, manifestDigest: sha256(manifest) };
@@ -117,6 +117,22 @@ test('identical bytes and repeatable host loading in either lock order', async t
   assert.throws(() => run({ ...a.pin, version: '2.0.0' }, 'validate'), /not installed/);
   assert.throws(() => run({ ...a.pin, digest: sha256('other') }, 'validate'), /not installed/);
   assert.throws(() => run(a.pin, 'constructor'), /Unsupported/);
+});
+
+test('two API generations use independent pins and only API 2 can describe', async t => {
+  const dir = workingDirectory(t);
+  const author = publisher();
+  const v1 = await release(dir, { author });
+  const v2 = await release(dir, { author, version: '2.0.0', apiVersion: '2.0.0',
+    code: source.replace('settingsSchema:', 'describe(s) { return { maximum: s.limit }; }, settingsSchema:') });
+  const receipt = await mount(dir, [v1, v2]);
+  const { run } = await loadTypes(dir, receipt.fingerprint);
+  assert.throws(() => run(v1.pin, 'describe', {}), /Unsupported/);
+  assert.deepEqual(run(v2.pin, 'describe', { limit: 0 }), { maximum: 0 });
+  const bad = await release(dir, { apiVersion: '2.0.0' });
+  await assert.rejects(mount(join(dir, 'bad'), [bad]), /execution/);
+  const future = await release(dir, { apiVersion: '3.0.0' });
+  await assert.rejects(mount(join(dir, 'future'), [future]), /contract/);
 });
 
 test('old and new releases coexist across signing and recovery rotations', async t => {
