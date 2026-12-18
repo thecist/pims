@@ -13,7 +13,7 @@ export async function createEngine() {
 
 // Keep the guest rules portable. Offline tooling supplies its own platform bindings.
 export function createDriver(engine, digest, { posix, Buffer, DefaultIntrinsics, Scope }) {
-  const operations = ['validate', 'interpret', 'apply', 'diff', 'merge'];
+  const operations = ['describe', 'validate', 'interpret', 'apply', 'diff', 'merge'];
   const intrinsics = { ...DefaultIntrinsics, Date: false, TypedArrays: false };
   const maxMessage = 1024 * 1024;
 
@@ -33,9 +33,8 @@ export function createDriver(engine, digest, { posix, Buffer, DefaultIntrinsics,
     return result.value;
   }
 
-  function run(modules, entry, operation, args, apiVersion = '1.0.0') {
-    const required = apiVersion === '2.0.0' ? [...operations, 'describe'] : operations;
-    if (operation !== 'inspect' && !required.includes(operation)) {
+  function run(modules, entry, operation, args) {
+    if (operation !== 'inspect' && !operations.includes(operation)) {
       throw new Error('Unsupported type operation.');
     }
     const input = JSON.stringify(args);
@@ -58,7 +57,7 @@ export function createDriver(engine, digest, { posix, Buffer, DefaultIntrinsics,
         : 'machine[' + JSON.stringify(operation) + '](...JSON.parse(' + JSON.stringify(input) + '))';
       const code = [
         'import machine from ' + JSON.stringify(entry) + ';',
-        'for (const method of ' + JSON.stringify(required) + ') {',
+        'for (const method of ' + JSON.stringify(operations) + ') {',
         '  if (typeof machine[method] !== "function") throw Error("Missing operation");',
         '}',
         'const output = ' + call + ';',

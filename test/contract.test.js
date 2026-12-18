@@ -23,6 +23,8 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
   assert.equal(spec.openapi, '3.1.0');
   const token = spec.paths['/v1/token'].post;
   assert.deepEqual(token.security, []);
+  assert.deepEqual(spec.paths['/v1/session'].delete.security, [{ session: [] }]);
+  assert.equal((await app.inject({ method: 'DELETE', url: '/v1/session' })).statusCode, 401);
   assert.ok(token.requestBody.content['application/x-www-form-urlencoded']);
   assert.ok(spec.paths['/v1/tables/{tableId}/rows/{rowId}'].patch);
   assert.ok(spec.components.schemas.Manifest);
@@ -89,12 +91,11 @@ test('exchange checks the external issuer, signature, audience, expiry and opera
   await new Promise((resolve) => jwks.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => jwks.close(resolve)));
   const issuer = 'https://issuer.example';
-  const verify = verifier({
-    identity: { issuer, audience: 'pims', jwksUrl: 'http://127.0.0.1:' + jwks.address().port }
-  });
+  const identity = { issuer, audience: 'pims', jwksUrl: 'http://127.0.0.1:' + jwks.address().port };
+  const verify = verifier({ identity });
   const now = Math.floor(Date.now() / 1000);
-  const sign = (aud, exp, iss = issuer, signingKey = privateKey) =>
-    new SignJWT({})
+  const sign = (aud, exp, iss = issuer, signingKey = privateKey, claims = {}) =>
+    new SignJWT(claims)
       .setSubject('reader')
       .setIssuer(iss)
       .setAudience(aud)
@@ -115,6 +116,11 @@ test('exchange checks the external issuer, signature, audience, expiry and opera
     }
   };
   const subject_token = await sign('pims', now + 100);
+  const cognito = verifier({ identity: { ...identity, tokenUse: 'id' } });
+  await assert.rejects(cognito(subject_token), { code: 'invalid_grant' });
+  const typed = (token_use) => sign('pims', now + 100, issuer, privateKey, { token_use });
+  await assert.rejects(cognito(await typed('access')), { code: 'invalid_grant' });
+  assert.equal((await cognito(await typed('id'))).sub, 'reader');
   const result = await exchange(store, verify, { subject_token });
   assert.equal(result.scope, 'tables:read');
   assert.ok(result.expires_in > 0 && result.expires_in <= 100);

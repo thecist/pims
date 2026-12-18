@@ -1186,6 +1186,32 @@
         }
       }
     },
+    "/v1/session": {
+      "delete": {
+        "summary": "End the current PIMS session without affecting other sign-ins",
+        "description": "End the current PIMS session without affecting other sign-ins",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/tables": {
       "get": {
         "summary": "List only tables visible to this session",

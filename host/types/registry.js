@@ -130,7 +130,7 @@ export async function loadTypes(directory, expected, filename = 'types.lock.json
     const manifest = verifyRelease(pin, bundle);
     const { entry, modules, count } = await unpack(bundle['package.tgz'], manifest, contents);
     fileCount += count;
-    const invoke = (operation, args) => engine.run(modules, entry, operation, args, manifest.apiVersion);
+    const invoke = (operation, args) => engine.run(modules, entry, operation, args);
     const schema = invoke('inspect', []);
     if (schema?.type !== 'object' || !isObject(schema.properties) ||
         typeof schema.additionalProperties !== 'boolean') {

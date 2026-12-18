@@ -9,7 +9,9 @@ export function readConfig(path = process.env.PIMS_CONFIG ?? 'config/host.exampl
   if (
     !listen?.host ||
     !Number.isInteger(listen.port) ||
-    !identity?.audience ||
+    typeof identity?.audience !== 'string' ||
+    !identity.audience.trim() ||
+    (identity.tokenUse !== undefined && identity.tokenUse !== 'id') ||
     !/^[A-Za-z_][A-Za-z0-9_]*$/.test(databaseUrlEnv)
   ) {
     throw new Error('Check listen, identity and databaseUrlEnv in the host config.');

@@ -1,8 +1,10 @@
 # Typed fields and review
 
-This is the first working API 2 integration. The wire format and approval policies are open for review. The HTTP namespace stays at `/v1`. Each signed manifest declares the type interface independently of the version of its release. The existing API 1.0.0 packages still support five operations, including pairwise merge. They cannot serve an API 2 field.
+This is the first working API 2 integration. The wire format and approval policies are open for review. The HTTP namespace stays at `/v1`. Each signed manifest declares the type interface independently of the version of its release. Only the signed 2.0.0 type interface runs on this host. A lock containing a different interface is rejected before startup. Preserve earlier installations as separate archives.
 
 ## Prepare a host
+
+Use [Cognito managed login](cognito.md) for the interactive walkthrough. Grant access using verified subject IDs. Usernames are display labels.
 
 1. Stop older writers to the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap adds the grants column and history tables. Existing grants default to read and existing fields keep their original type.
 2. Install the desired signed packages with their independent pins and configure the fingerprint as described in the [host guide](../host/README.md#install-and-recover-data-types). The development tests use temporary signing identities. There are no published 2.0.0 packages required for the ordinary text demo.
@@ -62,6 +64,6 @@ A stale head or superseded revision returns 409. If a proposal to add 15 minutes
 
 Replacing the host against the same PostgreSQL data and verified installation preserves proposals, decisions, versions, grants and sessions. Deleting a row removes its cell history and proposals. The `pims.workspace.v2` export is a portable snapshot of current data and definitions. Import validates the pins and values and starts fresh histories. Keep database backups for full recovery.
 
-Run `npm test` for the contract and registry checks. For `npm run test:postgres`, start the demo issuer and provide a disposable PostgreSQL database via `PIMS_TEST_DATABASE_URL` or the local Compose configuration. Optionally set `PIMS_TEST_ISSUER` for a different loopback port. To run the signed integration case, supply `PIMS_TEST_TYPES` and `PIMS_TEST_FINGERPRINT` for a verified installation containing API 2 Duration and TagSet.
+Run `npm test` for the contract and registry checks. For `npm run test:postgres`, provide a disposable PostgreSQL database via `PIMS_TEST_DATABASE_URL` or the local Compose configuration. The tests sign short-lived tokens in process and publish only the temporary public key on loopback. To run the signed integration case, supply `PIMS_TEST_TYPES` and `PIMS_TEST_FINGERPRINT` for a verified installation containing API 2 Duration and TagSet.
 
 The first implementation reads complete cell histories and computes previews on demand. Large histories, automatic catch-up in the UI, portable revision history, migration and general input discovery remain open.

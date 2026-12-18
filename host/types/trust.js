@@ -55,7 +55,7 @@ export function verifyRelease(pin, bundle) {
   if (sha256(bytes) !== pin.manifestDigest) throw new Error('Manifest differs from pin.');
   const manifest = JSON.parse(bytes.toString('utf8'));
   if (!encode(manifest).equals(bytes) || manifest.format !== 'pims.datatype.v1' ||
-      !['1.0.0', '2.0.0'].includes(manifest.apiVersion) || manifest.version !== pin.version ||
+      manifest.apiVersion !== '2.0.0' || manifest.version !== pin.version ||
       typeof manifest.name !== 'string' || !manifest.name.trim()) {
     throw new Error('Unexpected package, version or contract.');
   }

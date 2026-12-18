@@ -3,6 +3,24 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { isolatedStore, request, session, allScopes } from './support.js';
 
+test('sign-out ends just the presented session at this host, regardless of scopes', async (t) => {
+  const start = await isolatedStore(t);
+  const { app } = await start(randomUUID(), 'owner');
+  const other = await start(randomUUID(), 'owner');
+  const first = await session(app, 'reader', 'tables:read');
+  const second = await session(app, 'reader', 'tables:read');
+  const limited = await session(app, 'owner', 'tables:write');
+  const end = (target, token, status) =>
+    request(target, 'DELETE', '/v1/session', token, undefined, status);
+  await end(other.app, first, 401);
+  await end(app, first, 204);
+  await end(app, first, 401);
+  await request(app, 'GET', '/v1/tables', first, undefined, 401);
+  await request(app, 'GET', '/v1/tables', second);
+  await end(app, limited, 204);
+  await request(app, 'POST', '/v1/tables', limited, { name: 'Too late' }, 401);
+});
+
 test('authorized table and field creates commit after expiry, and the next action needs a fresh session', async (t) => {
   const start = await isolatedStore(t);
   const { app, store } = await start(randomUUID(), 'owner');

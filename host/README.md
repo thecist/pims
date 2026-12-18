@@ -2,7 +2,9 @@
 
 The host serves the PIMS HTTP API. It uses PostgreSQL for durable state and trusts a configured identity provider. Any client that speaks the published API can connect.
 
-## Run the local host with Docker Compose
+For all interactive sign-ins, follow the [Cognito setup guide](../docs/cognito.md). Its Compose overlay runs independently on port 8081. The legacy Compose project below exists for compatibility tests only.
+
+## Run the original Docker Compose test fixture
 
 Install Node.js 24 and Docker with Compose. Start Docker and run these commands from the repository root (the directory containing `compose.yaml`).
 
@@ -15,7 +17,6 @@ The initializer creates the local database password in `.env` on the first run a
 
 Open the [health endpoint](http://127.0.0.1:8080/healthz) to check startup. The [API guide](http://127.0.0.1:8080/docs) walks through exchanging an identity token and making a request. The [OpenAPI contract](http://127.0.0.1:8080/openapi.json) describes the endpoints.
 
-- **Identity.** Choose `owner` in the [demo issuer](http://127.0.0.1:4100/), or run `npm run demo:token -- owner`. Exchange the signed token at `POST /v1/token`. Use the returned access token for subsequent API calls.
 - **Storage.** The host connects to database `pims` at `db:5432` on the Compose network. A database client on your computer can use `127.0.0.1:55432` with user `pims` and the password from `.env`. Docker keeps the data in a named volume.
 - **HTTPS.** Run `docker compose up -d --wait gateway` to expose the host at `https://localhost:8443`. The [local HTTPS instructions](../README.md#https-and-verification) explain how to verify the demo certificate.
 
@@ -23,26 +24,26 @@ Open the [health endpoint](http://127.0.0.1:8080/healthz) to check startup. The 
 
 Install from independently trusted pins and previously downloaded release directories. Each directory needs `manifest.json`, its detached Ed25519 signature `manifest.sig`, and `package.tgz`. The operator controls the files. The host needs no registry credentials. Keep the downloads and signing keys outside the host repository.
 
-With sibling [pims-cli](https://github.com/thecist/pims-cli) and [pims-types](https://github.com/thecist/pims-types) checkouts and the 1.0.0 downloads, run these commands from the PIMS root after `npm run demo:init`. The CLI is only needed when preparing packages. A host can start directly from a restored installation.
+With sibling [pims-cli](https://github.com/thecist/pims-cli) and [pims-types](https://github.com/thecist/pims-types) checkouts and verified API 2 packages, run these commands from the PIMS root. The sample paths assume local 2.0.0 builds. They are unpublished. Use a fresh installation directory and keep older locks separately. The CLI is only needed when preparing packages. A host can start directly from a restored installation.
 
 ```sh
 npm ci --ignore-scripts
 npm --prefix ../pims-cli ci --ignore-scripts
 npm --prefix ../pims-cli run build
-node ../pims-cli/dist/cli.js types:install . .pims/types ../pims-types/pins/duration/1.0.0.json ../pims-types/downloads/duration/1.0.0 ../pims-types/pins/tag-set/1.0.0.json ../pims-types/downloads/tag-set/1.0.0
+node ../pims-cli/dist/cli.js types:install . .pims/types ../pims-types/pins/duration/2.0.0.json ../pims-types/downloads/duration/2.0.0 ../pims-types/pins/tag-set/2.0.0.json ../pims-types/downloads/tag-set/2.0.0
 npm run types:verify -- .pims/types
 ```
 
 The first two arguments to `types:install` select the trusted host checkout and installation directory. Supply one or more pin and directory pairs in any order. Each pin selects an exact ID, version, archive digest and manifest digest. The installer keeps existing releases, accepts repeat installs and rejects changes to an existing ID and version. Another version can coexist. It publishes the lock by rename after every selected release passes verification. A failed batch may leave unused bundles, which the host ignores. If an interrupted installer leaves `types.lock.json.pending`, check that no writer is running before removing just that pending file.
 
-Compare the receipt with the trusted pins. Save the fingerprint separately from the package directory. Add these settings to the existing private `.env` for local Compose or `.env.host` for external Compose. Replace the example value with the full fingerprint from the approved installation. Keep the existing database settings.
+Compare the receipt with the trusted pins. Save the fingerprint separately from the package directory. Add these settings to the existing private `.env.cognito` for the Cognito demo or `.env.host` for external Compose. Replace the example value with the full fingerprint from the approved installation. Keep the existing database settings.
 
 ```dotenv
 PIMS_TYPES_DIR=./.pims/types
 PIMS_TYPES_FINGERPRINT=sha256:REPLACE_WITH_64_HEX_DIGITS
 ```
 
-On a running local stack, rebuild the host and check its receipt. On first startup use the ordinary Compose startup command above to start dependencies too.
+For the Cognito stack, use the [Cognito Compose commands](../docs/cognito.md) and the same two Compose files for logs and verification. For the isolated compatibility fixture, rebuild and check the host with the following commands.
 
 ```sh
 docker compose up --build -d --wait --no-deps --force-recreate host
@@ -60,11 +61,13 @@ Compose mounts the directory read-only. Each new host verifies the expected fing
 
 ### Runtime boundary
 
-The loader accepts self-contained ESM archives with a relative JavaScript entry point, local imports and a settings schema. API 1 has five synchronous operations. API 2 also requires `describe(settings)` and takes ordered histories for merge. The loader rejects scripts, external dependencies, duplicate paths, links and traversal. Verified files share storage by SHA-256 in memory. Each call gets its own QuickJS runtime with only its release's module map and JSON arguments. The guest has no host filesystem, credentials, network API, clock or random number source. Limits include 16 MiB of guest memory, a 250 ms interrupt deadline and 1 MiB each for serialized arguments and results.
+The loader accepts self-contained ESM archives with a relative JavaScript entry point, local imports and a settings schema. Only the signed type API 2.0.0 is accepted. Each release must provide `describe`, `validate`, `interpret`, `apply`, `diff` and `merge` with ordered histories. The loader rejects scripts, external dependencies, duplicate paths, links and traversal. Verified files share storage by SHA-256 in memory. Each call gets its own QuickJS runtime with only its release's module map and JSON arguments. The guest has no host filesystem, credentials, network API, clock or random number source. Limits include 16 MiB of guest memory, a 250 ms interrupt deadline and 1 MiB each for serialized arguments and results.
 
 Host code can use `app.types.receipt.packages` and `app.types.run(pin, operation, ...args)`. The operator CLI handles installation. See [typed fields and review](../docs/typed-cells.md) before upgrading a store. Bootstrap with the existing owner to add the review tables. Startup checks the workspace's bindings against the installation. Installing a release leaves all existing fields untouched.
 
 ### Local type tooling API 1
+
+This number versions the operator protocol between the host and CLI. The only supported data type contract is 2.0.0.
 
 [host/types/tooling.js](types/tooling.js) exposes a versioned Node module for trusted operator tools. It makes no database connection and provides no HTTP installation endpoint. An installation has a `types.lock.json` file with format `pims.types.v1` and an array of exact pins named `packages`. Bundle directories are `packages/<manifest digest hex>/`.
 

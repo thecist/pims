@@ -41,17 +41,18 @@ const source = [
   "import { calls } from './shared.js';",
   'export default {',
   '  settingsSchema: { type: "object", properties: {}, additionalProperties: false },',
+  '  describe(s) { return { maximum: s.limit }; },',
   '  validate(value, settings) { return value <= settings.limit; },',
   '  interpret(current, input, settings) { return { input, calls: calls() }; },',
   '  apply(current, edit) { return current + edit.input; },',
   '  diff(previous, next) { return { input: next - previous }; },',
-  '  merge(base, left, right, settings) { return { kind: "Apply", edit: right }; }',
+  '  merge(base, committed, proposed, settings) { return { kind: "Apply", effectiveEdits: proposed }; }',
   '};'
 ].join('\n');
 
 async function release(directory, options = {}) {
   const {
-    author = publisher(), rotations = [], signer = author.initial, version = '1.0.0',
+    author = publisher(), rotations = [], signer = author.initial, version = '2.0.0',
     code = source, metadata, extra = []
   } = options;
   const dir = mkdtempSync(join(directory, 'release-'));
@@ -68,7 +69,7 @@ async function release(directory, options = {}) {
   const digest = sha256(archive);
   const { id, genesis } = author;
   const manifest = encode({
-    format: 'pims.datatype.v1', apiVersion: options.apiVersion ?? '1.0.0', version, name, id, digest,
+    format: 'pims.datatype.v1', apiVersion: options.apiVersion ?? '2.0.0', version, name, id, digest,
     identity: { genesis, rotations }
   });
   const pin = { id, version, digest, manifestDigest: sha256(manifest) };
@@ -112,27 +113,25 @@ test('identical bytes and repeatable host loading in either lock order', async t
     assert.deepEqual(run(pin, 'interpret', 1, 2, {}), { input: 2, calls: 1 });
     assert.equal(run(pin, 'apply', 1, { input: 2 }), 3);
     assert.deepEqual(run(pin, 'diff', 1, 3), { input: 2 });
-    assert.deepEqual(run(pin, 'merge', 1, {}, { input: 2 }, {}), { kind: 'Apply', edit: { input: 2 } });
+    assert.deepEqual(run(pin, 'merge', 1, [], [{ input: 2 }], {}), { kind: 'Apply', effectiveEdits: [{ input: 2 }] });
   }
-  assert.throws(() => run({ ...a.pin, version: '2.0.0' }, 'validate'), /not installed/);
+  assert.throws(() => run({ ...a.pin, version: '2.1.0' }, 'validate'), /not installed/);
   assert.throws(() => run({ ...a.pin, digest: sha256('other') }, 'validate'), /not installed/);
   assert.throws(() => run(a.pin, 'constructor'), /Unsupported/);
 });
 
-test('two API generations use independent pins and only API 2 can describe', async t => {
+test('API 2 requires describe and rejects signed releases targeting other contracts', async t => {
   const dir = workingDirectory(t);
-  const author = publisher();
-  const v1 = await release(dir, { author });
-  const v2 = await release(dir, { author, version: '2.0.0', apiVersion: '2.0.0',
-    code: source.replace('settingsSchema:', 'describe(s) { return { maximum: s.limit }; }, settingsSchema:') });
-  const receipt = await mount(dir, [v1, v2]);
+  const item = await release(dir);
+  const receipt = await mount(dir, [item]);
   const { run } = await loadTypes(dir, receipt.fingerprint);
-  assert.throws(() => run(v1.pin, 'describe', {}), /Unsupported/);
-  assert.deepEqual(run(v2.pin, 'describe', { limit: 0 }), { maximum: 0 });
-  const bad = await release(dir, { apiVersion: '2.0.0' });
-  await assert.rejects(mount(join(dir, 'bad'), [bad]), /execution/);
-  const future = await release(dir, { apiVersion: '3.0.0' });
-  await assert.rejects(mount(join(dir, 'future'), [future]), /contract/);
+  assert.deepEqual(run(item.pin, 'describe', { limit: 0 }), { maximum: 0 });
+  const incomplete = await release(dir, { code: source.replace('describe(', 'other(') });
+  await assert.rejects(mount(join(dir, 'incomplete'), [incomplete]), /execution/);
+  for (const apiVersion of ['1.0.0', '3.0.0']) {
+    const unsupported = await release(dir, { apiVersion });
+    await assert.rejects(mount(join(dir, apiVersion), [unsupported]), /contract/);
+  }
 });
 
 test('old and new releases coexist across signing and recovery rotations', async t => {
@@ -144,7 +143,7 @@ test('old and new releases coexist across signing and recovery rotations', async
   const reset = signed({ previous: sha256(encode(change)), nextPublicKey: publicKey(third), authority: 'recovery' }, author.recovery);
   const a = await release(dir, { author });
   const b = await release(dir, {
-    author, version: '2.0.0', rotations: [change, reset], signer: third,
+    author, version: '2.1.0', rotations: [change, reset], signer: third,
     code: source.replace('current + edit.input', 'current * edit.input')
   });
   await mount(dir, [a, b]);

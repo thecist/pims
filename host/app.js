@@ -3,7 +3,7 @@ import cors from '@fastify/cors';
 import formbody from '@fastify/formbody';
 import swagger from '@fastify/swagger';
 import { readFileSync } from 'node:fs';
-import { authorize, exchange, verifier } from './auth.js';
+import { authorize, bearerDigest, exchange, verifier } from './auth.js';
 import { obj, array, ref, id, name, subject, attrs, schemas, binding, pin, permission, cellParams } from './contract.js';
 import { describeType } from './types/fields.js';
 import { cellRequest, changes } from './cells.js';
@@ -130,6 +130,17 @@ export async function buildApp(config, store, types) {
     200,
     ref('TokenResponse'),
     (r) => exchange(store, verify, r.body)
+  );
+  // The database checks and removes the current bearer in one operation, for any scope.
+  route(
+    'DELETE',
+    '/v1/session',
+    'End the current PIMS session without affecting other sign-ins',
+    null,
+    { security: [{ session: [] }] },
+    204,
+    { type: 'null' },
+    (r) => store.endSession(bearerDigest(r))
   );
   route(
     'GET',

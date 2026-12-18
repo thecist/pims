@@ -1,6 +1,6 @@
 # PIMS host
 
-PIMS serves the host API for workspaces, tables, views and access grants. Attach PostgreSQL once and create logical tables in a workspace. Each table has its own fields, default view, rows and direct read grants. A replacement host can recover them using the same configuration and storage credential.
+PIMS serves the host API for workspaces, tables, views and access grants. Attach PostgreSQL once and create logical tables in a workspace. Each table has its own fields, default view, rows and direct grants. A replacement host can recover them using the same configuration and storage credential.
 
 Start with the [host guide](host/README.md) or [follow a write through the API](docs/code-tour.md). This checkout runs independently of the other projects.
 
@@ -10,7 +10,11 @@ Start with the [host guide](host/README.md) or [follow a write through the API](
 | [pims-cli](https://github.com/thecist/pims-cli) | Authoring, signing, publication, acquisition and installation |
 | [pims-renderers](https://github.com/thecist/pims-renderers) | Browser table client and offline type playground |
 
-## Start the local demo
+## Sign in with Cognito
+
+The [Cognito setup guide](docs/cognito.md) runs the local API with a real external issuer, a separate PostgreSQL volume and a separately configured table renderer. Cognito handles the credentials. PIMS verifies the ID token and issues a scoped session. Use this path for the interactive table demo, including [typed cells and proposal review](docs/typed-cells.md). Use the pool's verified subject IDs for grants.
+
+## Isolated compatibility tests
 
 Install Node.js 24 and Docker with Compose. Run these commands from the repository root.
 
@@ -22,14 +26,7 @@ docker compose up --build -d --wait
 
 Compose uses pinned image digests and the host installs its locked npm dependencies. The initializer generates a random database password in the ignored `.env` file and preserves it on later runs. The local stack binds its published ports to loopback. PostgreSQL has its own service and named volume. The host container holds no durable state.
 
-To use the browser demo, start the table client from a separate [pims-renderers](https://github.com/thecist/pims-renderers) checkout with `npm start` or `docker compose up --build -d`. Use port 4173 for the browser acceptance test. The host API and its documentation are also usable on their own.
-
-1. Open the [local demo issuer](http://127.0.0.1:4100/), select `owner`, and copy the token.
-2. Open the [local renderer](http://127.0.0.1:4173/). Use the prefilled loopback host address, paste the token, and choose **Connect**. The renderer remembers the host and selected table. Closing the page clears the session token from memory.
-3. Create **Inventory**, add the text field **Item**, and save a row containing `Desk lamp`. Change the value to `Reading lamp` and choose **Save changes**. Close the tab, reconnect as owner, and reopen Inventory.
-4. Create **Projects** with a **Project title** field. Add and edit a project. Under **Sharing**, grant Inventory to `reader` and Projects to `projects-api`. Each recipient can discover only its shared table. Revoke the Inventory grant and try another read with the reader’s existing session.
-
-The local issuer provides three synthetic subjects for this demo. It runs in a separate container. The production host image accepts tokens from the configured issuer and contains only the host and its documentation.
+The legacy Compose project is a test fixture for the original HTTPS replacement test. Keep it separate from any workspace that trusts Cognito. The PostgreSQL tests can also run independently with `PIMS_TEST_DATABASE_URL` and use temporary signing keys in the test process.
 
 The [host API guide](http://127.0.0.1:8080/docs) includes a complete token exchange and Inventory read. The host serves [OpenAPI JSON](http://127.0.0.1:8080/openapi.json) from the same route definitions used for validation. A [versioned copy](docs/openapi.json) ships with the source.
 
@@ -123,10 +120,10 @@ The gateway obtains a certificate for the configured hostname. Check `https://YO
 
 ## Resume here
 
-The week-one browser, real PostgreSQL round trip, current permissions, host replacement and portable import were verified locally. Hosting the PIMS API on AWS is deferred indefinitely. The local demo still uses a synthetic identity selector and a pasted token.
+The week-one browser, real PostgreSQL round trip, current permissions, host replacement and portable import were verified locally. Hosting the PIMS API on AWS is deferred indefinitely. On December 17, three accounts signed in with Cognito in one browser, with sign-out between users. The owner saw both example tables. Each recipient saw just the table shared with them. The host rejected writes from both recipients and rejected each ended session on its next read.
 
-On December 14, the standalone TypeScript project `pims-types` published signed `duration@1.0.0` and `tag-set@1.0.0` releases to a private CodeArtifact repository. An independent verifier checked their signatures, identities and pinned digests, exercised both types, and rejected changed assets. Both archives installed offline. To repeat the offline check from the extracted release kit with Node.js 24 or newer and `tar`, run `node dist/verifier/verify.js 1.0.0 releases` in that kit.
+On December 14, the standalone TypeScript project `pims-types` published signed `duration@1.0.0` and `tag-set@1.0.0` releases to a private CodeArtifact repository. An independent verifier checked their signatures, identities and pinned digests, exercised both types, and rejected changed assets. Both archives installed offline. Keep the historical packages, locks and pins archived. The current runtime and release tools exclusively target type API 2.0.0.
 
 On December 15, two fresh host containers verified identical Duration and TagSet installations against the same PostgreSQL service. One used a restored copy and the other used a separate install in reverse order. A changed archive stopped startup before the listener opened. All five type operations also ran in a disconnected container.
 
-On December 18, two fresh Node processes repeated the replacement and tamper checks with the split CLI and signed 1.0.0 releases. The API 2 integration was exercised separately with test-signed builds, PostgreSQL and three browser sessions. [Project working agreements](AGENTS.md)
+On December 18, two fresh Node processes repeated the replacement and tamper checks with the split CLI and signed 1.0.0 releases. The subsequent API 2 exercise used a fresh installation of only test-signed Duration and TagSet 2.0.0 packages. Three Cognito users verified the v4 result and permissions across a Docker host replacement. [Project working agreements](AGENTS.md)
