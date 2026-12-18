@@ -98,8 +98,11 @@ CREATE INDEX IF NOT EXISTS pims_changes_by_table ON pims_changes(table_id, curso
 -- Upgrade the old schema once. Leave earlier typed versions and receipts intact.
 -- Removing cascading FKs keeps a mistaken future DELETE from erasing history.
 DO $migration$
+DECLARE
+  prior integer;
 BEGIN
-  IF (SELECT version FROM pims_format WHERE singleton) IN (1,2) THEN
+  SELECT version INTO prior FROM pims_format WHERE singleton;
+  IF prior IN (1,2) THEN
     ALTER TABLE pims_cell_versions
       DROP CONSTRAINT pims_cell_versions_row_id_fkey,
       DROP CONSTRAINT pims_cell_versions_field_id_fkey,
@@ -121,13 +124,28 @@ BEGIN
     ALTER TABLE pims_grants DROP CONSTRAINT IF EXISTS pims_grants_permission_check,
       ADD CONSTRAINT pims_grants_permission_check CHECK (permission='read');
 
-    INSERT INTO pims_cell_versions(row_id,field_id,version,transition)
-      SELECT r.id, f.id, 1, jsonb_build_object('kind','baseline','effectiveEdits','[]'::jsonb,
-        'state',jsonb_build_object('present',true,'value',r.cells->(f.id::text)))
-      FROM pims_rows r JOIN pims_fields f ON f.table_id=r.table_id
-      WHERE f.type_ref->>'id'='pims.text' AND r.cells ? (f.id::text)
-        AND NOT EXISTS (SELECT 1 FROM pims_cell_versions WHERE row_id=r.id AND field_id=f.id);
     UPDATE pims_format SET version=3 WHERE singleton;
   END IF;
+
+  -- PostgreSQL canonicalizes uuid columns, while legacy JSON object keys
+  -- kept their input spelling. Never choose between two keys for one cell.
+  IF EXISTS (
+    SELECT 1 FROM pims_rows r CROSS JOIN LATERAL jsonb_object_keys(r.cells) AS c(key)
+    GROUP BY r.id, regexp_replace(lower(c.key), '^urn:uuid:', '') HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'Ambiguous field IDs in a stored row. No migration was applied.';
+  END IF;
+
+  -- Also cover mixed-case text keys missed by an earlier format 3 upgrade.
+  -- Never reset a canonical format 3 cell or infer earlier values.
+  INSERT INTO pims_cell_versions(row_id,field_id,version,transition)
+    SELECT r.id, f.id, 1, jsonb_build_object('kind','baseline','effectiveEdits','[]'::jsonb,
+      'state',jsonb_build_object('present',true,'value',r.cells->c.key))
+    FROM pims_rows r CROSS JOIN LATERAL jsonb_object_keys(r.cells) AS c(key)
+    JOIN pims_fields f ON f.table_id=r.table_id
+      AND f.id::text=regexp_replace(lower(c.key), '^urn:uuid:', '')
+    WHERE f.type_ref->>'id'='pims.text'
+      AND (prior IN (1,2) OR (prior=3 AND c.key<>f.id::text))
+      AND NOT EXISTS (SELECT 1 FROM pims_cell_versions WHERE row_id=r.id AND field_id=f.id);
 END
 $migration$;
