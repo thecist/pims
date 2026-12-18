@@ -55,6 +55,19 @@ test('text PATCH keeps version history across checkpoints, restart and a full ex
   const manifest = await request(app,'GET','/v1/workspace/export',token);
   const target=await (await isolatedStore(t))(workspace,'new-owner');
   const dest=await session(target.app,'new-owner');
+  await t.test('HISTORY-01 and SYNC-01 reject missing public events and preserve the destination', async () => {
+    const before = await request(target.app,'GET','/v1/workspace/export',dest);
+    for (const damage of [
+      table=>{table.changes=[];},
+      table=>{table.changes.shift();},
+      table=>{table.changes=[];table.changeCount=0;}
+    ]) {
+      const broken = structuredClone(manifest);
+      damage(broken.tables[0]);
+      await request(target.app,'POST','/v1/workspace/import',dest,broken,400);
+      assert.deepEqual(await request(target.app,'GET','/v1/workspace/export',dest),before);
+    }
+  });
   for (const damage of [
     m=>{m.format='pims.workspace.v2';},
     m=>{delete m.tables[0].rows[0].histories;},

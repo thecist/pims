@@ -85,6 +85,7 @@ export const schemas = {
           proposals: array(obj({ proposalId: id, revision, author: obj({ issuer: str, subject }),
             submission: obj({ request: ref('Proposal'), kind: str, edits: array({}) }), decision: { anyOf: [attrs, { type: 'null' }] } }))
         })) })),
+        changeCount: natural,
         changes: array(obj({ event: attrs, author: { anyOf: [obj({ issuer: str, subject }), { type:'null' }] } }))
       })
     )

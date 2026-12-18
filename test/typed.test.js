@@ -30,7 +30,7 @@ async function setup(t, types) {
   return {app, store, start, workspace, owner, reader, bystander, call, field, grant};
 }
 
-test('null is a present value, empty is distinct, and direct writes cannot bypass review', async t => {
+function nullable() {
   const pin = { id: 'sha256:'+'1'.repeat(64), version:'2.0.0', digest:'sha256:'+'2'.repeat(64),
     manifestDigest:'sha256:'+'3'.repeat(64) };
   const types = {
@@ -41,6 +41,44 @@ test('null is a present value, empty is distinct, and direct writes cannot bypas
       throw Error('Absence must never reach interpret or merge.');
     }
   };
+  return {pin, types};
+}
+
+test('REVIEW-02 portable receipts and automatic initialization survive mixed-case UUIDs', async t => {
+  const {pin,types} = nullable();
+  const {call,owner,field,app,store,workspace} = await setup(t,types);
+  const opt = await field('Nullable',pin,{},false,'automatic');
+  const row = await call('POST','/rows',owner,{values:{}},201);
+  const path = '/rows/'+row.id+'/cells/'+opt.id;
+  const alternate = '/rows/'+row.id.toUpperCase()+'/cells/'+opt.id.toUpperCase();
+  const init = {proposalId:randomUUID(),revision:1,baseVersion:0,initialize:null};
+  const first = await call('POST',alternate+'/proposals',owner,{...init,proposalId:init.proposalId.toUpperCase()});
+  assert.equal(first.decision.outcome,'applied');
+  assert.deepEqual((await call('GET',path)).state,{present:true,value:null});
+  assert.deepEqual(await call('POST',path+'/proposals',owner,init),first);
+  const snapshot = await request(app,'GET','/v1/workspace/export',owner);
+  const table = snapshot.tables[0];
+  assert.deepEqual(table.rows[0].values,{[opt.id]:null});
+  const duplicate = {[opt.id]:null,[opt.id.toUpperCase()]:null};
+  await call('POST','/rows',owner,{values:duplicate},400);
+  assert.deepEqual(await request(app,'GET','/v1/workspace/export',owner),snapshot);
+  // Simulate case variants already persisted by the previous host.
+  await store.pool.query('UPDATE pims_rows SET cells=$2 WHERE id=$1',[row.id,{[opt.id.toUpperCase()]:null}]);
+  await store.pool.query(`UPDATE pims_proposals SET submission=jsonb_set(submission,'{request,proposalId}',to_jsonb(upper(proposal_id::text)))`);
+  await store.pool.query(`UPDATE pims_changes SET event=jsonb_set(event,'{fieldId}',to_jsonb(upper(event->>'fieldId'))) WHERE event ? 'fieldId'`);
+  assert.deepEqual(await request(app,'GET','/v1/workspace/export',owner),snapshot);
+  assert.deepEqual(await call('POST',path+'/proposals',owner,init),first);
+  const target = await (await isolatedStore(t))(workspace,'owner',types);
+  const dest = await session(target.app,'owner');
+  const alternateSnapshot = JSON.parse(JSON.stringify(snapshot).replaceAll(opt.id,opt.id.toUpperCase()));
+  await request(target.app,'POST','/v1/workspace/import',dest,alternateSnapshot,201);
+  assert.deepEqual(await request(target.app,'GET','/v1/workspace/export',dest),snapshot);
+  await call('POST',path+'/proposals',owner,{proposalId:randomUUID(),revision:1,baseVersion:1,clear:true});
+  assert.deepEqual((await call('GET','/rows')).rows[0].values,{});
+});
+
+test('null is a present value, empty is distinct, and direct writes cannot bypass review', async t => {
+  const {pin,types} = nullable();
   const {call, owner, reader, field, start, workspace, app} = await setup(t, types);
   const req = await field('Required', pin, {}, true);
   const opt = await field('Optional', pin);
@@ -77,6 +115,17 @@ test('null is a present value, empty is distinct, and direct writes cannot bypas
   assert.equal(snapshot.format,'pims.workspace.v3');
   const target = await (await isolatedStore(t))(workspace,'owner',types);
   const dest = await session(target.app,'owner');
+  await t.test('REVIEW-04 restore rejects extra decision targets and unoffered choices',async () => {
+    const before = await request(target.app,'GET','/v1/workspace/export',dest);
+    for (const extra of [{target:123},{choiceId:'unsolicited'},{unexpected:true}]) {
+      const broken = structuredClone(snapshot);
+      const history = broken.tables[0].rows[0].histories.find(h=>h.fieldId===opt.id);
+      const result = history.proposals.find(p=>p.decision.outcome==='applied');
+      Object.assign(result.decision.request,extra);
+      await request(target.app,'POST','/v1/workspace/import',dest,broken,400);
+      assert.deepEqual(await request(target.app,'GET','/v1/workspace/export',dest),before);
+    }
+  });
   await t.test('HISTORY-01 and SYNC-01 require the complete ordered proposal events before restore', async () => {
     const before = await request(target.app,'GET','/v1/workspace/export',dest);
     for (const damage of [

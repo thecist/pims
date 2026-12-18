@@ -6,6 +6,7 @@ import { textType, defaultView } from './model.js';
 import { describeType, validateRow } from './types/fields.js';
 import { initializeRow, record } from './cells.js';
 import { recordText, rowState } from './history.js';
+import { uuid, cellValues, tableIds } from './ids.js';
 import { exportHistory, importHistory, manifestFormat } from './portable.js';
 
 const ddl = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
@@ -37,7 +38,7 @@ async function views(db, id) {
 async function rows(db, id) {
   return (
     await db.query('SELECT id, cells AS values FROM pims_rows WHERE table_id = $1 ORDER BY id', [id])
-  ).rows;
+  ).rows.map(row => ({...row,values:cellValues(row.values)}));
 }
 
 async function insertField(db, tableId, field, position) {
@@ -284,6 +285,7 @@ export class PostgresStore {
     return this.transaction(async (db) => {
       await this.table(db, session, id, true);
       const definitions = await fields(db, id);
+      values = cellValues(values);
       validateRow(this.types, definitions, values, !!rowId);
       if (!rowId) {
         const newId = randomUUID();
@@ -299,13 +301,14 @@ export class PostgresStore {
       const current = await db.query('SELECT cells FROM pims_rows WHERE id=$1 AND table_id=$2 FOR UPDATE',
         [rowId,id]);
       if (!current.rowCount) throw hidden();
+      const previous = cellValues(current.rows[0].cells);
       for (const [fieldId,value] of Object.entries(values)) {
-        await recordText(db,rowId,fieldId,rowState(current.rows[0].cells,fieldId),value);
+        await recordText(db,rowId,fieldId,rowState(previous,fieldId),value);
       }
       const result = await db.query(
-        `UPDATE pims_rows SET cells=cells || $3::jsonb WHERE id=$1 AND table_id=$2
+        `UPDATE pims_rows SET cells=$3::jsonb WHERE id=$1 AND table_id=$2
         RETURNING id, cells AS values`,
-        [rowId, id, values]
+        [rowId, id, { ...previous, ...values }]
       );
       if (!result.rowCount) throw hidden();
       await record(db, id, { kind: 'row', rowId });
@@ -375,7 +378,7 @@ export class PostgresStore {
     return this.transaction(async (db) => {
       const workspace = await this.workspace(db, session, true);
       if (!workspace) throw forbidden();
-      if (workspace.id !== manifest.workspace.id)
+      if (workspace.id !== uuid(manifest.workspace.id))
         throw invalid('Bootstrap a target workspace with the manifest workspace ID.');
       const existing = await db.query('SELECT 1 FROM pims_tables WHERE workspace_id=$1 LIMIT 1', [
         workspace.id
@@ -386,6 +389,7 @@ export class PostgresStore {
         manifest.workspace.name
       ]);
       for (const t of manifest.tables) {
+        tableIds(t);
         await db.query('INSERT INTO pims_tables (id,workspace_id,name) VALUES ($1,$2,$3)', [
           t.id,
           workspace.id,

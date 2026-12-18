@@ -785,6 +785,11 @@
                     "additionalProperties": false
                   }
                 },
+                "changeCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
                 "changes": {
                   "type": "array",
                   "items": {
@@ -835,6 +840,7 @@
                 "fields",
                 "views",
                 "rows",
+                "changeCount",
                 "changes"
               ],
               "additionalProperties": false

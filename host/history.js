@@ -1,5 +1,6 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { conflict, hidden, invalid } from './errors.js';
+import { references } from './ids.js';
 import { empty, present } from './types/fields.js';
 
 // Physical storage only. These splices never become input to interpret or merge.
@@ -62,7 +63,7 @@ export function expand(entries, start = 1) {
   let state = empty;
   return entries.map(({version,transition}, i) => {
     if (version !== i + start) throw conflict('Incomplete version history.');
-    const change = reconstruct(state, transition);
+    const change = references(reconstruct(state, transition));
     state = change.state;
     return { ...change, version };
   });
