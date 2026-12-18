@@ -69,10 +69,32 @@ test('null is a present value, empty is distinct, and direct writes cannot bypas
   await call('POST',cell+'/decisions',owner,decide(clear,1));
   assert.equal(Object.hasOwn((await call('GET','/rows')).rows[0].values,opt.id),false);
   assert.equal((await call('GET',cell)).version,2);
+  const returned = {...initialize, proposalId:randomUUID(), baseVersion:2};
+  await call('POST',cell+'/proposals',owner,returned);
+  await call('POST',cell+'/decisions',owner,decide(returned,2,'return'));
+  assert.equal((await call('GET',cell)).version,2);
   const snapshot = await request(app,'GET','/v1/workspace/export',owner);
   assert.equal(snapshot.format,'pims.workspace.v3');
   const target = await (await isolatedStore(t))(workspace,'owner',types);
   const dest = await session(target.app,'owner');
+  await t.test('HISTORY-01 and SYNC-01 require the complete ordered proposal events before restore', async () => {
+    const before = await request(target.app,'GET','/v1/workspace/export',dest);
+    for (const damage of [
+      events => events.splice(events.findIndex(e => e.event.kind === 'submitted'),1),
+      events => events.splice(events.findIndex(e => e.event.kind === 'cell'),1),
+      events => events.splice(events.findIndex(e => e.event.kind === 'applied'),1),
+      events => events.splice(events.findIndex(e => e.event.kind === 'return'),1),
+      events => events.push(events.find(e => e.event.kind === 'submitted')),
+      events => events.reverse(),
+      events => { events.find(e => e.event.kind === 'applied').author = null; },
+      events => { events.find(e => e.event.kind === 'cell').event.version++; }
+    ]) {
+      const broken = structuredClone(snapshot);
+      damage(broken.tables[0].changes);
+      await request(target.app,'POST','/v1/workspace/import',dest,broken,400);
+      assert.deepEqual(await request(target.app,'GET','/v1/workspace/export',dest),before);
+    }
+  });
   await request(target.app,'POST','/v1/workspace/import',dest,snapshot,201);
   assert.deepEqual(await request(target.app,'GET','/v1/workspace/export',dest),snapshot);
   const restoredPath = '/v1/tables/'+snapshot.tables[0].id+cell;
