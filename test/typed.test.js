@@ -31,7 +31,7 @@ async function setup(t, types) {
 }
 
 test('null is a present value, empty is distinct, and direct writes cannot bypass review', async t => {
-  const pin = { id: 'sha256:'+'1'.repeat(64), version:'1.0.0', digest:'sha256:'+'2'.repeat(64),
+  const pin = { id: 'sha256:'+'1'.repeat(64), version:'2.0.0', digest:'sha256:'+'2'.repeat(64),
     manifestDigest:'sha256:'+'3'.repeat(64) };
   const types = {
     receipt: { packages: [{...pin, name:'nullable', apiVersion:'2.0.0', settingsSchema:{}}] },
@@ -87,8 +87,7 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   const catalog = (await request(app,'GET','/v1/types',owner)).packages;
   const duration = pinOf(catalog.find(p=>p.name==='duration' && p.apiVersion==='2.0.0'));
   const tag = pinOf(catalog.find(p=>p.name==='tag-set' && p.apiVersion==='2.0.0'));
-  const old = catalog.find(p=>p.apiVersion==='1.0.0');
-  if (old) await field('Old',pinOf(old),{},false,'manual',400);
+  assert.ok(catalog.every(p => p.apiVersion === '2.0.0'));
   await field('Wrong',{...tag,digest:duration.digest},{},false,'manual',400);
   await field('Bad limits',duration,{maxSeconds:-1},false,'manual',400);
   const limit = await request(app,'POST','/v1/types/describe',owner,{pin:duration,settings:{maxSeconds:0}});

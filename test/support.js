@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import pg from 'pg';
 import { PostgresStore } from '../host/store.js';
 import { buildApp } from '../host/app.js';
@@ -31,7 +33,33 @@ export function demoDatabase() {
   if (!password) throw Error('Initialize and start the local Compose demo first.');
   return 'postgresql://pims:' + encodeURIComponent(password) + '@127.0.0.1:55432/pims';
 }
+// The database suite exercises ID-token verification without an interactive
+// login or a service that can issue tokens for arbitrary subjects.
+const signFor = new WeakMap();
+async function testIdentity(t) {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const kid = randomUUID();
+  const jwks = JSON.stringify({ keys: [{ ...await exportJWK(publicKey), kid, alg: 'RS256' }] });
+  const server = createServer((req, res) => {
+    if (req.method !== 'GET' || req.url !== '/keys') return res.writeHead(404).end();
+    res.writeHead(200, { 'content-type': 'application/json' }).end(jwks);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => server.close());
+  const identity = { issuer: 'https://identity.example.test/' + kid, audience: 'test-client',
+    tokenUse: 'id', jwksUrl: 'http://127.0.0.1:' + server.address().port + '/keys' };
+  const sign = subject => new SignJWT({ token_use: 'id' })
+    .setProtectedHeader({ alg: 'RS256', kid })
+    .setSubject(subject).setIssuer(identity.issuer).setAudience(identity.audience)
+    .setIssuedAt().setExpirationTime('5m').sign(privateKey);
+  return { identity, sign };
+}
+
 export async function isolatedStore(t) {
+  const { identity, sign } = await testIdentity(t);
   const url = new URL(demoDatabase());
   const admin = new pg.Client({ connectionString: url.href });
   await admin.connect();
@@ -54,11 +82,11 @@ export async function isolatedStore(t) {
   return async (workspaceId, owner, types) => {
     const config = JSON.parse(readFileSync(new URL('../config/demo.json', import.meta.url)));
     config.workspaceId = workspaceId;
-    config.identity.issuer = process.env.PIMS_TEST_ISSUER || 'http://127.0.0.1:4100';
-    config.identity.jwksUrl = config.identity.issuer + '/.well-known/jwks.json';
+    config.identity = identity;
     config.databaseUrl = url.href;
     const store = new PostgresStore(config, types);
     const app = await buildApp(config, store, types);
+    signFor.set(app, sign);
     services.push({ app, store });
     await store.bootstrap(owner);
     await store.ready();
@@ -85,7 +113,7 @@ export async function request(app, method, url, token, payload, expected = 200) 
   return res.statusCode === 204 ? null : res.json();
 }
 export async function session(app, subject, scope, resource) {
-  const body = new URLSearchParams(tokenBody(await subjectToken(subject), scope, resource));
+  const body = new URLSearchParams(tokenBody(await signFor.get(app)(subject), scope, resource));
   const result = await app.inject({
     method: 'POST',
     url: '/v1/token',

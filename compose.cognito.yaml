@@ -1,0 +1,27 @@
+# Overlay for the loopback Cognito lab. Use with compose.yaml and .env.cognito.
+name: pims-cognito
+
+x-cognito: &cognito
+  image: pims-host:cognito
+  volumes:
+    - type: bind
+      source: ./config/local.cognito.json
+      target: /etc/pims/config.json
+      read_only: true
+      bind: { create_host_path: false }
+
+services:
+  db:
+    ports: !reset []
+  issuer:
+    profiles: [synthetic]
+  bootstrap:
+    <<: *cognito
+    command: ["node", "host/bootstrap.js", "${PIMS_OWNER_SUB:?Set the verified Cognito owner subject}", "PIMS workspace"]
+  host:
+    <<: *cognito
+    depends_on: !override
+      bootstrap: { condition: service_completed_successfully }
+    ports: !override ["127.0.0.1:8081:8080"]
+  gateway:
+    ports: !override ["127.0.0.1:8444:443"]

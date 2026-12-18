@@ -95,7 +95,13 @@ if (inventory) {
   if (result.ok) console.log((await result.json()).rows);
 }</pre>
       <h2 id="tokens">Tokens and expiry</h2>
-      <h3>The identity token you paste</h3>
+      <h3>The external identity token</h3>
+      <p>
+        With Cognito managed login, the renderer exchanges a one-time code with PKCE and sends
+        the ID token to <code>POST /v1/token</code>. The host requires <code>token_use=id</code>,
+        the configured user pool issuer and the application client ID as audience.
+        Use the recipient’s <code>sub</code> when granting access. Usernames are display labels.
+      </p>
       <p>
         <code>subject_token</code> is a string containing a signed JWT. Its compact form is
         <code>header.payload.signature</code>, with each part encoded as base64url. The demo issuer
@@ -134,6 +140,11 @@ if (inventory) {
         <code>expires_in</code> counts seconds from the exchange. A session lasts at most 900 seconds
         and ends by the JWT’s expiry. Exchange a 10-minute-old demo JWT and you get about 5 minutes.
         To reconnect, get a fresh identity token and exchange it again. The demo has no automatic renewal.
+      </p>
+      <p>
+        To sign out, send <code>DELETE /v1/session</code> with the current PIMS bearer token.
+        Any scope is sufficient. A 204 ends this session only. Subsequent use returns 401.
+        Sign out at the identity provider separately to clear its browser session.
       </p>
       <details>
         <summary>Troubleshoot sign-in</summary>

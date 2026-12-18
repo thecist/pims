@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
-import { conflict, forbidden, hidden, invalid } from './errors.js';
+import { conflict, forbidden, hidden, invalid, unauthenticated } from './errors.js';
 import { textType, defaultView } from './model.js';
 import { describeType, validateRow } from './types/fields.js';
 import { initializeRow, record } from './cells.js';
@@ -157,6 +157,17 @@ export class PostgresStore {
       [digest, workspaceId, identity.issuer, identity.audience]
     );
     return result.rows[0];
+  }
+
+  async endSession(digest) {
+    const { workspaceId, identity } = this.config;
+    const result = await this.pool.query(
+      `DELETE FROM pims_sessions
+       WHERE digest=$1 AND workspace_id=$2 AND issuer=$3 AND audience=$4
+       AND expires_at > clock_timestamp()`,
+      [digest, workspaceId, identity.issuer, identity.audience]
+    );
+    if (!result.rowCount) throw unauthenticated();
   }
 
   principal(session) {

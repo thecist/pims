@@ -6,7 +6,7 @@ export const permissions = ['tables:read', 'tables:write', 'grants:manage'];
 const digest = (token) => createHash('sha256').update(token).digest();
 
 export function verifier(config) {
-  const { issuer, jwksUrl, audience } = config.identity;
+  const { issuer, jwksUrl, audience, tokenUse } = config.identity;
   const keys = createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: 4000 });
   return async (token) => {
     try {
@@ -16,6 +16,9 @@ export function verifier(config) {
         algorithms: ['RS256'],
         requiredClaims: ['exp', 'sub']
       });
+      if (tokenUse !== undefined && payload.token_use !== tokenUse) {
+        throw new Error('Unexpected token use');
+      }
       if (typeof payload.sub !== 'string' || !payload.sub.trim() || payload.sub.length > 255) {
         throw new Error('Invalid subject');
       }
@@ -60,11 +63,15 @@ export async function exchange(store, verify, input) {
   };
 }
 
+export function bearerDigest(request) {
+  const match = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.authorization ?? '');
+  if (!match) throw unauthenticated();
+  return digest(match[1]);
+}
+
 export function authorize(store, scope) {
   return async (request) => {
-    const match = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.authorization ?? '');
-    if (!match) throw unauthenticated();
-    const session = await store.session(digest(match[1]));
+    const session = await store.session(bearerDigest(request));
     if (!session) throw unauthenticated();
     if (!session.scopes.includes(scope)) throw forbidden();
     request.principal = session;
