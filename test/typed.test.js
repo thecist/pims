@@ -15,19 +15,19 @@ async function setup(t, types) {
   const workspace = randomUUID();
   const {app,store} = await start(workspace, 'owner', types);
   const owner = await session(app, 'owner');
-  const editor = await session(app, 'reader');
+  const reader = await session(app, 'reader');
   const bystander = await session(app, 'projects-api');
   const table = await request(app, 'POST', '/v1/tables', owner, {name: 'Changes'}, 201);
   const base = '/v1/tables/' + table.id;
   const grant = (subject, permission = 'read') =>
     request(app, 'PUT', base + '/grants', owner, { subject, permission });
-  await grant('reader', 'propose');
+  await grant('reader');
   await grant('projects-api');
   const call = (method, path, bearer = owner, body, status) =>
     request(app, method, base + path, bearer, body, status);
   const field = (name, pin, settings = {}, required = false, approval = 'manual', status = 201) =>
     call('POST', '/fields', owner, { name, binding: {pin, settings, required, approval} }, status);
-  return {app, store, start, workspace, owner, editor, bystander, call, field, grant};
+  return {app, store, start, workspace, owner, reader, bystander, call, field, grant};
 }
 
 test('null is a present value, empty is distinct, and direct writes cannot bypass review', async t => {
@@ -41,7 +41,7 @@ test('null is a present value, empty is distinct, and direct writes cannot bypas
       throw Error('Absence must never reach interpret or merge.');
     }
   };
-  const {call, owner, editor, field, start, workspace, app} = await setup(t, types);
+  const {call, owner, reader, field, start, workspace, app} = await setup(t, types);
   const req = await field('Required', pin, {}, true);
   const opt = await field('Optional', pin);
   const text = await call('POST','/fields',owner,{name:'Text'},201);
@@ -57,24 +57,34 @@ test('null is a present value, empty is distinct, and direct writes cannot bypas
   await call('PATCH',path,owner,{values:{[opt.id]:null}},400);
   assert.equal((await call('GET',cell)).state.present,false);
   const initialize = {proposalId:randomUUID(), revision:1,baseVersion:0,initialize:null};
-  await call('POST',cell+'/proposals',editor,initialize);
+  await call('POST',cell+'/proposals',reader,initialize,403);
+  await call('POST',cell+'/proposals',owner,initialize);
   await call('POST',cell+'/decisions',owner,decide(initialize,0));
   await call('PATCH',path,owner,{values:{[text.id]:'changed'}});
   assert.equal((await call('GET','/rows')).rows[0].values[opt.id], null);
   const clear = { proposalId:randomUUID(), revision:1, baseVersion:1, clear:true };
-  await call('POST',path+'/cells/'+req.id+'/proposals',editor,clear,400);
-  await call('POST',cell+'/proposals',editor,clear);
+  await call('POST',path+'/cells/'+req.id+'/proposals',owner,clear,400);
+  await call('POST',cell+'/proposals',reader,clear,403);
+  await call('POST',cell+'/proposals',owner,clear);
   await call('POST',cell+'/decisions',owner,decide(clear,1));
   assert.equal(Object.hasOwn((await call('GET','/rows')).rows[0].values,opt.id),false);
   assert.equal((await call('GET',cell)).version,2);
   const snapshot = await request(app,'GET','/v1/workspace/export',owner);
-  assert.equal(snapshot.format,'pims.workspace.v2');
+  assert.equal(snapshot.format,'pims.workspace.v3');
   const target = await (await isolatedStore(t))(workspace,'owner',types);
   const dest = await session(target.app,'owner');
   await request(target.app,'POST','/v1/workspace/import',dest,snapshot,201);
   assert.deepEqual(await request(target.app,'GET','/v1/workspace/export',dest),snapshot);
-  await call('DELETE',path,owner,undefined,204);
-  await call('DELETE','',owner,undefined,204);
+  const restoredPath = '/v1/tables/'+snapshot.tables[0].id+cell;
+  const original = await call('GET',cell);
+  // The destination has a different issuer, even though the username matches.
+  assert.deepEqual(await request(target.app,'GET',restoredPath,dest),
+    {...original, proposals:original.proposals.map(p=>({...p,mine:false}))});
+  assert.deepEqual((await request(target.app,'GET',restoredPath+'/versions/1',dest)).state,
+    {present:true,value:null});
+  assert.deepEqual((await call('GET',path+'/cells/'+text.id)).history.map(h=>h.state.value),['read','changed']);
+  for (const url of [path,'']) await call('DELETE',url,owner,undefined,404);
+  assert.deepEqual(await request(app,'GET','/v1/workspace/export',owner),snapshot);
 });
 
 const installation = process.env.PIMS_TEST_TYPES;
@@ -82,7 +92,7 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   { skip: !installation && 'Supply the independent test installation and fingerprint.' }, async t => {
   assert.ok(process.env.PIMS_TEST_FINGERPRINT);
   const types = await loadTypes(installation,process.env.PIMS_TEST_FINGERPRINT);
-  const {app, store, owner, editor, bystander, call, field, grant, start, workspace} = await setup(t,types);
+  const {app, store, owner, reader, bystander, call, field, grant, start, workspace} = await setup(t,types);
   await request(app,'GET','/v1/types',undefined,undefined,401);
   const catalog = (await request(app,'GET','/v1/types',owner)).packages;
   const duration = pinOf(catalog.find(p=>p.name==='duration' && p.apiVersion==='2.0.0'));
@@ -101,17 +111,21 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   const row = await call('POST','/rows',owner,{values},201);
   const root = '/rows/'+row.id+'/cells/';
   const path = root+d.id;
-  const submit = (p, expected=200, token=editor, url=path) => call('POST',url+'/proposals',token,p,expected);
+  const submit = (p, expected=200, token=owner, url=path) => call('POST',url+'/proposals',token,p,expected);
   const review = (p, expected=200, token=owner, url=path) => call('POST',url+'/decisions',token,p,expected);
   const initial = (await call('GET','/changes')).nextCursor;
   const p1 = proposal(1,'+1m');
+  for (const access of ['propose','review','owner']) {
+    await call('PUT','/grants',owner,{subject:'projects-api',permission:access},400);
+  }
   await submit(p1,403,bystander);
+  await submit(p1,403,reader);
   await submit(p1);
   await submit({...p1,inputs:['+2m']},409);
   assert.equal((await call('GET',path)).version,1);
   assert.equal((await call('GET','/changes?after='+initial,bystander)).changes.length,0);
   assert.equal((await call('GET','/changes?after='+initial)).changes[0].kind,'submitted');
-  await review(decide(p1,1),403,editor);
+  await review(decide(p1,1),403,reader);
   const first = await review(decide(p1,1));
   assert.deepEqual(await review(decide(p1,1)),first);
   assert.deepEqual(await submit(p1),first);
@@ -135,10 +149,10 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   assert.equal((await call('GET',path)).state.value.seconds,2460);
   const tagPath = root+tags.id;
   const remove=proposal(1,{kind:'TagsChanged',remove:['bug'],add:[]});
-  await submit(remove,200,editor,tagPath);
+  await submit(remove,200,owner,tagPath);
   await review(decide(remove,1),200,owner,tagPath);
   const keep=proposal(1,'bug','urgent');
-  const partial=await submit(keep,200,editor,tagPath);
+  const partial=await submit(keep,200,owner,tagPath);
   assert.deepEqual(partial.preview.unresolvedIndices,[0]);
   await review(decide(keep,2),200,owner,tagPath);
   const resolved=await call('GET',tagPath);
@@ -151,27 +165,34 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   const newer = {...withdrawn,revision:2,inputs:['+2m']};
   await submit(newer);
   await review(decide(withdrawn,6),409);
-  await review(decide(newer,6,'withdraw'),200,editor);
+  await review(decide(newer,6,'withdraw'),200,owner);
   assert.equal((await call('GET',path)).version,6);
   const returned = proposal(6,'+1m');
   await submit(returned);
   await review(decide(returned,6,'return',{reason:'Please check the units.'}));
-  assert.equal((await call('GET',path,editor)).version,6);
+  assert.equal((await call('GET',path,reader)).version,6);
   const revised = {...returned,revision:2,inputs:['+2m']};
   await submit(revised);
   await review(decide(revised,6,'reject'));
   await submit({...revised,revision:3},409);
   const replacement = proposal(4,'+1m');
   assert.equal((await submit(replacement)).preview.kind,'NeedsReview');
-  await review(decide(replacement,6,'replace',{target:{seconds:5001}}),400);
-  await grant('projects-api','review');
-  const resolution = await review(decide(replacement,6,'replace',{target:{seconds:2300}}),200,bystander);
+  const beforeDenials = await request(app,'GET','/v1/workspace/export',owner);
+  for (const user of [owner,bystander]) {
+    await review(decide(replacement,6,'replace',{target:{seconds:2300}}),400,user);
+    await review(decide(replacement,6,'acceptProposed',{target:{seconds:2300}}),400,user);
+  }
+  await review(decide(replacement,6,'acceptProposed'),403,bystander);
+  assert.deepEqual(await request(app,'GET','/v1/workspace/export',owner),beforeDenials);
+  assert.equal((await call('GET',path)).version,6);
+  const resolution = await review(decide(replacement,6,'acceptProposed'));
+  await review(decide(replacement,6,'acceptProposed'),403,reader);
   assert.equal(resolution.submission.proposed.value.seconds,1260);
-  assert.equal(resolution.decision.actor.subject,'projects-api');
+  assert.deepEqual(resolution.decision.actor,resolution.author);
   const replaced = await call('GET',path);
-  assert.equal(replaced.state.value.seconds,2300);
+  assert.equal(replaced.state.value.seconds,1260);
   assert.deepEqual(replaced.history[6].effectiveEdits,
-    [types.run(duration,'diff',{seconds:2460},{seconds:2300})]);
+    [types.run(duration,'diff',{seconds:2460},{seconds:1260})]);
   const withoutPins = new PostgresStore(store.config);
   try { await assert.rejects(withoutPins.ready(), /exact installed/); }
   finally { await withoutPins.close(); }
@@ -180,15 +201,56 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   const restored = await request(replacementHost.app,'GET','/v1/tables/'+tables[0].id+path,owner);
   assert.deepEqual(restored,replaced);
   const add=proposal(1,'+1m');
-  const concurrent = await Promise.all([submit(add,200,editor,root+auto.id),submit(add,200,editor,root+auto.id)]);
+  const concurrent = await Promise.all([submit(add,200,owner,root+auto.id),submit(add,200,owner,root+auto.id)]);
   assert.deepEqual(concurrent[0],concurrent[1]);
   assert.equal((await call('GET',root+auto.id)).version,2);
   const waiting=proposal(7,'+1m');
   await submit(waiting);
   const g=await grant('reader','read');
-  await review(decide(waiting,7),403);
+  await review(decide(waiting,7),403,reader);
   await call('DELETE','/grants/'+g.id,owner,undefined,204);
-  await call('GET','/changes',editor,undefined,404);
-  await call('GET',path,editor,undefined,404);
+  await call('GET','/changes',reader,undefined,404);
+  await call('GET',path,reader,undefined,404);
   assert.equal((await store.pool.query('SELECT count(*)::int AS n FROM pims_cell_versions')).rows[0].n,12);
+
+  // At rest the original request and interpretation are retained once. Cache
+  // neither full base/proposed snapshots nor a duplicate review preview.
+  const data = (await store.pool.query('SELECT submission,decision FROM pims_proposals')).rows;
+  assert.ok(data.every(p => !('base' in p.submission) && !('proposed' in p.submission) && !p.decision?.preview));
+  const preserve=proposal(4,'+1m');
+  assert.equal((await submit(preserve)).preview.kind,'NeedsReview');
+  await review(decide(preserve,7,'keep'));
+  const kept = await call('GET',path);
+  assert.deepEqual(kept.history.at(-1).effectiveEdits,[]);
+  assert.deepEqual(kept.state,replaced.state);
+  const snapshot = await request(app,'GET','/v1/workspace/export',owner);
+  const target = await (await isolatedStore(t))(workspace,'owner',types);
+  const dest = await session(target.app,'owner');
+  const rootPath = '/v1/tables/'+tables[0].id;
+  for (const damage of [
+    entry => entry.entries.splice(1,1),
+    entry => { entry.entries[1].transition.effectiveEdits[0].minutes = 10; },
+    entry => { entry.proposals.find(p=>p.decision?.version === 4).submission.edits = []; },
+    entry => { entry.proposals = []; }
+  ]) {
+    const broken = structuredClone(snapshot);
+    damage(broken.tables[0].rows[0].histories.find(x=>x.fieldId===d.id));
+    const result = await target.app.inject({method:'POST',url:'/v1/workspace/import',
+      headers:{authorization:'Bearer '+dest},payload:broken});
+    assert.ok([400,409].includes(result.statusCode),result.body);
+    assert.deepEqual((await request(target.app,'GET','/v1/tables',dest)).tables,[]);
+  }
+  await request(target.app,'POST','/v1/workspace/import',dest,snapshot,201);
+  assert.deepEqual(await request(target.app,'GET','/v1/workspace/export',dest),snapshot);
+  for (const route of [path,tagPath,root+auto.id]) {
+    const source = await call('GET',route);
+    assert.deepEqual(await request(target.app,'GET',rootPath+route,dest),
+      {...source,proposals:source.proposals.map(p=>({...p,mine:false}))});
+  }
+  assert.deepEqual((await request(target.app,'GET',rootPath+'/grants',dest)).grants,[]);
+  const stranger = await session(target.app,'projects-api');
+  await request(target.app,'GET',rootPath+path,stranger,undefined,404);
+  const pending = (await call('GET',path)).proposals.find(p=>!p.decision);
+  assert.equal(pending.proposalId,waiting.proposalId);
+  assert.equal((await request(target.app,'GET',rootPath+path+'/versions/4',dest)).state.value.seconds,1200);
 });

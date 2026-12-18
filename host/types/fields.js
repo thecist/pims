@@ -59,7 +59,7 @@ export function validateRow(types, fields, values, patch = false) {
   }
 }
 
-function replay(types, binding, value, edits) {
+export function replay(types, binding, value, edits) {
   if (!Array.isArray(edits)) throw invalid('Expected ordered edits.');
   const next = edits.reduce((v, edit) => run(types, binding, 'apply', v, edit), value);
   validate(types, binding, next);
@@ -129,11 +129,40 @@ export function reconcile(types, binding, submission, history) {
     ...(indices ? { unresolvedIndices: indices, reason } : {}) };
 }
 
-// Only a reviewer-selected target may be realized by a snapshot diff.
-export function replacement(types, binding, head, target) {
-  if (!head.present) throw conflict('Initialize an absent cell first.');
-  validate(types, binding, target);
-  const edits = [run(types, binding, 'diff', head.value, target)];
-  if (!equal(replay(types, binding, head.value, edits), target)) throw invalid('Replacement replay failed.');
-  return { candidate: present(target), effectiveEdits: edits };
+// Rebuild the original proposal from its immutable base and interpreted edits.
+// No input is reinterpreted when a receipt is read.
+export function materialize(types, binding, history, submission) {
+  const { request, kind, edits } = submission;
+  const base = history[request.baseVersion - 1]?.state ?? empty;
+  if (request.baseVersion > history.length) throw invalid('Missing proposal base.');
+  let proposed;
+  if (kind === 'clear') proposed = empty;
+  else if (kind === 'initialize') proposed = present(request.initialize);
+  else if (kind === 'edit' && base.present) proposed = present(replay(types,binding,base.value,edits));
+  else throw invalid('Invalid original proposal.');
+  return {request,kind,edits,base,proposed};
+}
+
+// A conflict can use only an offered choice, the current head, or the exact
+// submitted value. No caller-provided value is accepted here.
+export function resolution(types, binding, head, submission, preview, request) {
+  if (request.action === 'choose') {
+    const choice = preview.choices?.find(c => c.id === request.choiceId);
+    if (!choice) throw invalid('Choose an offered resolution.');
+    return choice;
+  }
+  if (['keep','acceptProposed'].includes(request.action)) {
+    if (preview.kind !== 'NeedsReview' || submission.kind !== 'edit' || !head.present) {
+      throw invalid('This conflict requires a fresh submission.');
+    }
+    if (request.action === 'keep') return { candidate: head, effectiveEdits: [] };
+    const target = submission.proposed.value;
+    const edits = [run(types, binding, 'diff', head.value, target)];
+    if (!equal(replay(types,binding,head.value,edits),target)) throw invalid('Proposal replay failed.');
+    return { candidate: submission.proposed, effectiveEdits: edits };
+  }
+  if (!['approve','automatic'].includes(request.action) || preview.kind === 'NeedsReview') {
+    throw conflict('Select an explicit resolution or return the proposal.');
+  }
+  return preview;
 }

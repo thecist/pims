@@ -1,0 +1,175 @@
+import { isDeepStrictEqual as equal } from 'node:util';
+import { invalid } from './errors.js';
+import { expand, rowState, saveVersion } from './history.js';
+import { empty, interpret, reconcile, replay, resolution, validate } from './types/fields.js';
+
+export const manifestFormat = 'pims.workspace.v3';
+
+function check(condition) {
+  if (!condition) throw invalid('Incomplete or inconsistent cell history.');
+}
+
+// Exports are owner-only. Identity records here attribute past actions. They
+// are never fed to bootstrap, grant or session creation.
+export async function exportHistory(db, table) {
+  const cells = new Map();
+  for (const row of table.rows) {
+    row.histories = table.fields.map(({id: fieldId}) => {
+      const cell = {fieldId, version:0, entries:[], proposals:[]};
+      cells.set(row.id + '/' + fieldId, cell);
+      return cell;
+    });
+  }
+  const versions = await db.query(
+    `SELECT row_id,field_id,version,transition FROM pims_cell_versions v
+     JOIN pims_rows r ON r.id=v.row_id WHERE r.table_id=$1 ORDER BY row_id,field_id,version`, [table.id]);
+  for (const {row_id,field_id,version,transition} of versions.rows) {
+    const cell = cells.get(row_id + '/' + field_id);
+    check(cell && version === cell.version+1);
+    cell.entries.push({version,transition});
+    cell.version = version;
+  }
+  const records = await db.query(
+    'SELECT * FROM pims_proposals WHERE table_id=$1 ORDER BY proposal_id,revision', [table.id]);
+  for (const p of records.rows) {
+    // Older receipts cached the base and proposed values. The base version
+    // and original interpreted operations already identify both exactly.
+    const {request,kind,edits} = p.submission;
+    cells.get(p.row_id + '/' + p.field_id).proposals.push({
+      proposalId:p.proposal_id, revision:p.revision, author:p.author,
+      submission:{request,kind,edits}, decision:p.decision
+    });
+  }
+  for (const row of table.rows) {
+    for (const cell of row.histories) {
+      check(equal(expand(cell.entries).at(-1)?.state ?? empty, rowState(row.values,cell.fieldId)));
+    }
+  }
+  // Preserve event order and visibility. Cursor numbers are local to a store.
+  table.changes = (await db.query(
+    'SELECT event,author FROM pims_changes WHERE table_id=$1 ORDER BY cursor',[table.id])).rows;
+}
+
+function checkReceipt(types, binding, history, receipt, previous) {
+  const {proposalId,revision,author,submission,decision} = receipt;
+  const {request,kind,edits} = submission;
+  check(binding.pin && request.proposalId === proposalId && request.revision === revision &&
+    revision === (previous?.revision ?? 0)+1 && request.baseVersion <= history.length);
+  if (previous) check(equal(previous.author,author) &&
+    ['return','partial','superseded'].includes(previous.decision?.outcome));
+  const base = history[request.baseVersion-1]?.state ?? empty;
+  const original = interpret(types,binding,base,request);
+  check(original.kind === kind && equal(original.edits,edits));
+  if (!decision) return;
+  const {actor,headVersion,outcome,version,request:choice} = decision;
+  check(typeof actor?.issuer === 'string' && typeof actor.subject === 'string' &&
+    Number.isInteger(headVersion) && headVersion >= request.baseVersion && headVersion <= history.length &&
+    typeof choice?.action === 'string');
+  if (!['automatic','superseded'].includes(choice.action)) {
+    check(choice.proposalId === proposalId && choice.revision === revision && choice.headVersion === headVersion);
+  } else check(equal(actor,author));
+  if (!['applied','partial'].includes(outcome)) {
+    check(version === undefined && ['return','reject','withdraw','superseded'].includes(outcome) &&
+      outcome === choice.action && (outcome !== 'withdraw' || equal(actor,author)));
+    return;
+  }
+  const change = history[headVersion];
+  check(version === headVersion+1 && change?.proposalId === proposalId &&
+    change.revision === revision && change.kind === kind);
+  const full = {request,base,...original};
+  const preview = reconcile(types,binding,full,history.slice(0,headVersion));
+  const head = history[headVersion-1]?.state ?? empty;
+  check(outcome === (preview.kind === 'Partial' ? 'partial' : 'applied'));
+  check(equal(decision.unresolvedIndices,preview.unresolvedIndices));
+  if (choice.action === 'automatic') check(binding.approval !== 'manual' &&
+    (preview.kind === 'Apply' || binding.approval === 'allowPartial'));
+  // A retired decision can be preserved as history only. No write handler
+  // accepts this action. Verify its recorded edits instead of generating new ones.
+  if (choice.action === 'replace') {
+    check(preview.kind === 'NeedsReview' && head.present && kind === 'edit' &&
+      equal(change.state.value,choice.target));
+    return;
+  }
+  const selected = resolution(types,binding,head,full,preview,choice);
+  check(equal(selected.candidate,change.state) && equal(selected.effectiveEdits,change.effectiveEdits));
+}
+
+function validateCell(types, binding, cell, current) {
+  check(cell.entries.length === cell.version);
+  const history = expand(cell.entries);
+  check(equal(history.at(-1)?.state ?? empty,current));
+  const latest = new Map();
+  const decisions = new Map();
+  for (const p of cell.proposals) {
+    checkReceipt(types,binding,history,p,latest.get(p.proposalId));
+    latest.set(p.proposalId,p);
+    if (p.decision?.version) {
+      check(!decisions.has(p.decision.version));
+      decisions.set(p.decision.version,p);
+    }
+  }
+  for (const last of latest.values()) check(last.decision?.outcome !== 'superseded');
+  let prior = empty;
+  for (const step of history) {
+    const {version,kind,state,effectiveEdits,proposalId,revision} = step;
+    check(Array.isArray(effectiveEdits) && (!binding.required || state.present));
+    const receipt = decisions.get(version);
+    if (receipt) {
+      check(receipt.proposalId === proposalId && receipt.revision === revision);
+    } else {
+      check(proposalId === undefined && revision === undefined &&
+        (!binding.pin || (version === 1 && kind === 'initialize')));
+    }
+    if (binding.pin) {
+      if (state.present) validate(types,binding,state.value);
+      if (kind === 'edit') {
+        check(prior.present && state.present &&
+          equal(replay(types,binding,prior.value,effectiveEdits),state.value));
+      } else {
+        check(!effectiveEdits.length && (kind === 'initialize' ? !prior.present && state.present :
+          kind === 'clear' && prior.present && !state.present));
+      }
+    } else {
+      check(state.present && typeof state.value === 'string' && state.value.length <= 65536 &&
+        !effectiveEdits.length && (version === 1 ? ['baseline','initialize'].includes(kind) : kind === 'text'));
+    }
+    prior = state;
+  }
+  return history;
+}
+
+// Run inside the same transaction as the workspace, field and row inserts.
+// Neither a missing field history nor an old current-values-only manifest
+// can silently turn a cleared or populated cell into a new first version.
+export async function importHistory(db, types, table) {
+  const fields = new Map(table.fields.map(f => [f.id, f.typeRef]));
+  const recorded = new Map();
+  for (const row of table.rows) {
+    const remaining = new Set(fields.keys());
+    for (const cell of row.histories) {
+      check(remaining.delete(cell.fieldId));
+      const history = validateCell(types, fields.get(cell.fieldId), cell, rowState(row.values,cell.fieldId));
+      let previous = empty;
+      for (const {version,...transition} of history) {
+        await saveVersion(db,row.id,cell.fieldId,version,previous,transition);
+        previous = transition.state;
+      }
+      for (const p of cell.proposals) {
+        await db.query(
+          `INSERT INTO pims_proposals (table_id,row_id,field_id,proposal_id,revision,author,submission,decision)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [table.id,row.id,cell.fieldId,p.proposalId,p.revision,p.author,p.submission,p.decision]);
+        recorded.set(p.proposalId + '/' + p.revision,{rowId:row.id,fieldId:cell.fieldId,author:p.author});
+      }
+    }
+    check(remaining.size === 0);
+  }
+  for (const {event,author} of table.changes) {
+    if (event.proposalId) {
+      const ref = recorded.get(event.proposalId + '/' + event.revision);
+      check(ref && ref.rowId === event.rowId && ref.fieldId === event.fieldId && equal(author,ref.author));
+    }
+    await db.query('INSERT INTO pims_changes(table_id,event,author) VALUES ($1,$2,$3)',
+      [table.id,event,author]);
+  }
+}

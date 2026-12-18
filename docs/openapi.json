@@ -320,7 +320,8 @@
             "enum": [
               "approve",
               "choose",
-              "replace",
+              "keep",
+              "acceptProposed",
               "return",
               "reject",
               "withdraw"
@@ -332,7 +333,6 @@
             "maxLength": 160,
             "pattern": "\\S"
           },
-          "target": {},
           "reason": {
             "type": "string",
             "maxLength": 1024
@@ -519,9 +519,7 @@
           "permission": {
             "type": "string",
             "enum": [
-              "read",
-              "propose",
-              "review"
+              "read"
             ]
           }
         },
@@ -532,7 +530,7 @@
           "permission"
         ],
         "additionalProperties": false,
-        "description": "Direct access for one subject. Proposing and reviewing are separate from ordinary read access."
+        "description": "Direct read-only access for one subject."
       },
       "TableSummary": {
         "type": "object",
@@ -551,9 +549,7 @@
             "type": "string",
             "enum": [
               "read",
-              "owner",
-              "propose",
-              "review"
+              "owner"
             ]
           }
         },
@@ -581,9 +577,7 @@
             "type": "string",
             "enum": [
               "read",
-              "owner",
-              "propose",
-              "review"
+              "owner"
             ]
           },
           "fields": {
@@ -614,8 +608,7 @@
           "format": {
             "type": "string",
             "enum": [
-              "pims.workspace.v1",
-              "pims.workspace.v2"
+              "pims.workspace.v3"
             ]
           },
           "workspace": {
@@ -652,7 +645,187 @@
                 "rows": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/Row"
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "values": {
+                        "$ref": "#/components/schemas/Values"
+                      },
+                      "histories": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "fieldId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 2147483647
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "version": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  },
+                                  "transition": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  }
+                                },
+                                "required": [
+                                  "version",
+                                  "transition"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "proposals": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "proposalId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "revision": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  },
+                                  "author": {
+                                    "type": "object",
+                                    "properties": {
+                                      "issuer": {
+                                        "type": "string"
+                                      },
+                                      "subject": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 255,
+                                        "pattern": "\\S"
+                                      }
+                                    },
+                                    "required": [
+                                      "issuer",
+                                      "subject"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "submission": {
+                                    "type": "object",
+                                    "properties": {
+                                      "request": {
+                                        "$ref": "#/components/schemas/Proposal"
+                                      },
+                                      "kind": {
+                                        "type": "string"
+                                      },
+                                      "edits": {
+                                        "type": "array",
+                                        "items": {}
+                                      }
+                                    },
+                                    "required": [
+                                      "request",
+                                      "kind",
+                                      "edits"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "decision": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "additionalProperties": true
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "proposalId",
+                                  "revision",
+                                  "author",
+                                  "submission",
+                                  "decision"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "fieldId",
+                            "version",
+                            "entries",
+                            "proposals"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "values",
+                      "histories"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "event": {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      "author": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "issuer": {
+                                "type": "string"
+                              },
+                              "subject": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 255,
+                                "pattern": "\\S"
+                              }
+                            },
+                            "required": [
+                              "issuer",
+                              "subject"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "event",
+                      "author"
+                    ],
+                    "additionalProperties": false
                   }
                 }
               },
@@ -661,7 +834,8 @@
                 "name",
                 "fields",
                 "views",
-                "rows"
+                "rows",
+                "changes"
               ],
               "additionalProperties": false
             }
@@ -926,6 +1100,73 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Cell"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}/versions/{version}": {
+      "get": {
+        "summary": "Read one committed cell version from a checkpoint",
+        "description": "Requires tables:read and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "rowId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "fieldId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,9}$"
+            },
+            "in": "path",
+            "name": "version",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
                 }
               }
             }
@@ -1348,36 +1589,6 @@
             }
           }
         }
-      },
-      "delete": {
-        "summary": "Permanently delete a table, its rows, fields, views and direct grants",
-        "description": "Requires tables:write and current resource permission.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "in": "path",
-            "name": "tableId",
-            "required": true
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Default Response"
-          },
-          "default": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/v1/tables/{tableId}/fields": {
@@ -1744,45 +1955,6 @@
             }
           }
         }
-      },
-      "delete": {
-        "summary": "Permanently delete one row",
-        "description": "Requires tables:write and current resource permission.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "in": "path",
-            "name": "tableId",
-            "required": true
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "in": "path",
-            "name": "rowId",
-            "required": true
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Default Response"
-          },
-          "default": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/v1/tables/{tableId}/grants": {
@@ -1836,7 +2008,7 @@
         }
       },
       "put": {
-        "summary": "Grant read, proposal or review access to one subject",
+        "summary": "Grant read-only access to one subject",
         "description": "Requires grants:manage and current resource permission.",
         "requestBody": {
           "required": true,
@@ -1854,9 +2026,7 @@
                   "permission": {
                     "type": "string",
                     "enum": [
-                      "read",
-                      "propose",
-                      "review"
+                      "read"
                     ]
                   }
                 },
@@ -1881,7 +2051,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Direct access for one subject. Proposing and reviewing are separate from ordinary read access.",
+            "description": "Direct read-only access for one subject.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1946,7 +2116,7 @@
     },
     "/v1/workspace/export": {
       "get": {
-        "summary": "Export data and definitions as an owner",
+        "summary": "Export definitions, version histories and proposal records as an owner",
         "description": "Requires tables:read and current resource permission.",
         "responses": {
           "200": {

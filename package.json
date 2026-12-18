@@ -14,7 +14,7 @@
     "openapi": "node scripts/openapi.js",
     "types:verify": "node host/types/verify.js",
     "test": "node --test test/contract.test.js test/types.test.js",
-    "test:postgres": "node --test test/postgres.test.js test/typed.test.js",
+    "test:postgres": "node --test test/postgres.test.js test/typed.test.js test/history.test.js test/decisions.test.js",
     "demo:init": "node demo/init.js",
     "demo:verify": "node --test test/replacement.test.js"
   },
