@@ -41,6 +41,14 @@ export function validate(types, binding, value) {
   }
 }
 
+// Match JSON Schema maxLength in Unicode code points, including supplementary
+// characters formerly accepted by built-in text fields.
+export function validText(value) {
+  if (typeof value !== 'string') return false;
+  if (value.length <= 65536) return true;
+  return value.length <= 131072 && [...value].length <= 65536;
+}
+
 export function validateRow(types, fields, values, patch = false) {
   const known = new Set(fields.map(f => f.id));
   if (Object.keys(values).some(key => !known.has(key))) throw invalid('Unknown field.');
@@ -53,7 +61,7 @@ export function validateRow(types, fields, values, patch = false) {
     if (typeRef.pin) {
       if (patch) throw invalid('Submit a cell proposal to change an installed field.');
       validate(types, typeRef, value);
-    } else if (typeof value !== 'string' || value.length > 65536) {
+    } else if (!validText(value)) {
       throw invalid('A text field accepts a string of up to 65536 characters.');
     }
   }

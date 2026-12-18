@@ -2,7 +2,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { invalid } from './errors.js';
 import { expand, rowState, saveVersion } from './history.js';
 import { tableIds } from './ids.js';
-import { empty, interpret, reconcile, replay, resolution, validate } from './types/fields.js';
+import { empty, interpret, reconcile, replay, resolution, validate, validText } from './types/fields.js';
 
 export const manifestFormat = 'pims.workspace.v3';
 
@@ -211,7 +211,7 @@ function validateCell(types, binding, cell, current) {
           kind === 'clear' && prior.present && !state.present));
       }
     } else {
-      check(state.present && typeof state.value === 'string' && state.value.length <= 65536 &&
+      check(state.present && validText(state.value) &&
         !effectiveEdits.length && (version === 1 ? ['baseline','initialize'].includes(kind) : kind === 'text'));
     }
     prior = state;
