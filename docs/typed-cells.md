@@ -2,6 +2,31 @@
 
 This is the first working API 2 integration. The wire format and approval policies are open for review. The HTTP namespace stays at `/v1`. Each signed manifest declares the type interface independently of the version of its release. Only the signed 2.0.0 type interface runs on this host. A lock containing a different interface is rejected before startup. Preserve earlier installations as separate archives.
 
+## What counts as an installable data type
+
+A PIMS data type defines which JSON values a field can store, what an instruction means, how an edit replays, and how concurrent edits reconcile. For example, adding 15 minutes to a 15-minute duration and doubling it both produce 30 minutes. They can lead to different results after someone else changes the duration. Preserve the interpreted edit in either case.
+
+For this host, ship a [signed, self-contained ES module](../host/README.md#runtime-boundary) with a default export, a `settingsSchema` and six synchronous operations. The signed manifest selects type API `2.0.0`. The package version, CLI tooling protocol and HTTP namespace are separate. Use deterministic JSON inputs and outputs, preserve input order and leave arguments unchanged. The type receives domain data only. The host owns identity, permissions, the field’s approval policy and version records.
+
+| Required operation | Behavior |
+| --- | --- |
+| `describe(settings)` | Reject invalid settings and return the configured value schema. |
+| `validate(value, settings)` | Return a boolean. Every valid value must also satisfy the configured schema. The type can enforce stricter domain rules, such as sorted tags. |
+| `interpret(current, input, settings)` | Turn one instruction into a meaningful edit, including deliberate operations that leave the value unchanged. Reject invalid input. |
+| `apply(current, edit)` | Replay an edit or reject it if malformed or inapplicable. |
+| `diff(previous, next)` | Produce an edit such that `apply(previous, diff(previous, next))` reproduces `next`. Never use a snapshot diff to infer intent. |
+| `merge(base, committedEdits, proposedEdits, settings)` | Reconcile a nonempty ordered proposal against all effective edits since its original base. Replay the chosen result from the current head. |
+
+Both schemas must be self-contained JSON objects declaring `"$schema": "https://json-schema.org/draft/2020-12/schema"`. The current installer requires an object settings schema with `properties` and a boolean `additionalProperties`. The host checks that schema before activation, the settings and configured description when binding, and both the configured schema and type validator on writes. A separate, bounded QuickJS runtime checks schemas offline. References must resolve within the document. The host never loads a schema from a URL.
+
+Merge results have closed shapes. The host rejects unexpected fields, invalid indices, duplicate choice IDs or unreplayable candidates before accepting a change.
+
+- `Apply` carries `kind` and `effectiveEdits`. The array can be empty for an already satisfied proposal.
+- `Partial` adds a nonblank `reason` and increasing, zero-based `unresolvedIndices`. Both lists are nonempty. A safe subset must remain independent of the unresolved edits.
+- `NeedsReview` carries `kind`, a nonblank `reason` and optionally nonempty `choices`. Each choice has only `id`, `label` and `effectiveEdits`.
+
+The installer checks the signature, pin, settings schema and operation names. The host checks configured behavior as it is exercised. Type authors still need examples that demonstrate their intended semantics, replay and reconciliation. A renderer can display an unfamiliar pin read-only. A supported editor requires explicit knowledge of that release's inputs.
+
 ## Prepare a host
 
 Use [Cognito managed login](cognito.md) for the interactive walkthrough. Grant access using verified subject IDs. Usernames are display labels.

@@ -11,5 +11,8 @@ Run `npm test` and `npm run test:postgres` with both verified packages and their
 | REVIEW-02, REVIEW-03, FIELD-01, SYNC-01 | Exact revisions, distinct retries, type-defined partial results, required values, null, independent cursors | [Signed review](../test/typed.test.js) and [cursor checks](../test/decisions.test.js) |
 | HISTORY-01, HISTORY-02, HISTORY-03 | History survives transfer and restart, bounded version reads, deletion disabled | [History and upgrade](../test/history.test.js), [round trips](../test/typed.test.js) and [denied deletion](../test/postgres.test.js) |
 | PORT-01, TYPE-01, TYPE-02, TYPE-03 | Exact API 2 installation, independent host verification, isolated type calls, no field rebinding | [Registry](../test/types.test.js), [signed review](../test/typed.test.js), [host recovery](../host/README.md#install-and-recover-data-types) |
+| TYPE-04, FIELD-01, REVIEW-03 | Settings and value schemas, closed merge outcomes, refusal of invalid writes with unchanged history | [Type contract](typed-cells.md#what-counts-as-an-installable-data-type), [negative fixtures](../test/types.test.js), [PostgreSQL checks](../test/typed.test.js) |
+
+After opening a PR and after each push, follow [PROCESS-02](../AGENTS.md#required-decision-checks). Record the commit checked, reviewer mode, evidence, failures and any remaining limitations. Repeat the check on the new commit after correcting a finding.
 
 Run the companion renderer's `npm run test:browser` for RENDER-01, including a supported field alongside a lookalike release. Test a configured real sign-in separately. Keep synthetic users inside automated fixtures. Preserve prior data and pins in separate backups when checking an upgrade.

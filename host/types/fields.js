@@ -1,9 +1,10 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { invalid, conflict } from '../errors.js';
+import { matchesSchema } from './schema.js';
 
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const label = x => typeof x === 'string' && x.trim().length > 0;
-const dialect = 'https://json-schema.org/draft/2020-12/schema';
+const only = (value, keys) => Object.keys(value).every(k => keys.includes(k));
 export const present = value => ({ present: true, value });
 export const empty = { present: false };
 
@@ -20,22 +21,15 @@ export function describeType(types, binding) {
   const found = types?.receipt.packages.find(p =>
     ['id', 'version', 'digest', 'manifestDigest'].every(k => p[k] === pin[k]));
   if (found?.apiVersion !== '2.0.0') throw invalid('An exact installed API 2 pin is required.');
+  if (!matchesSchema(found.settingsSchema, settings)) throw invalid('Invalid type settings.');
   const schema = run(types, binding, 'describe', settings);
-  if (!object(schema) || schema.$schema !== dialect) throw invalid('Missing configured value schema.');
-  // Schemas are data, never compiled as code or resolved over the network.
-  const queue = [schema];
-  for (const part of queue) {
-    for (const [key, value] of Object.entries(part)) {
-      if (['$ref', '$dynamicRef'].includes(key) && (typeof value !== 'string' || !value.startsWith('#'))) {
-        throw invalid('References must stay inside the supplied schema.');
-      }
-      if (object(value) || Array.isArray(value)) queue.push(value);
-    }
-  }
+  if (!matchesSchema(schema)) throw invalid('Invalid configured value schema.');
   return schema;
 }
 
 export function validate(types, binding, value) {
+  const schema = describeType(types, binding);
+  if (!matchesSchema(schema, value)) throw invalid('The value violates the configured schema.');
   if (run(types, binding, 'validate', value, binding.settings) !== true) {
     throw invalid('The value violates the pinned type or its settings.');
   }
@@ -114,12 +108,13 @@ export function reconcile(types, binding, submission, history) {
   const candidate = list => present(replay(types, binding, head.value, list));
   const { effectiveEdits, unresolvedIndices: indices, reason, choices } = result;
   if (result.kind === 'NeedsReview') {
-    if (!label(reason) || effectiveEdits !== undefined || indices !== undefined) malformed();
+    if (!only(result, ['kind', 'reason', 'choices']) || !label(reason)) malformed();
     if (choices === undefined) return { kind: result.kind, reason };
     if (!Array.isArray(choices) || !choices.length || choices.length > 32) malformed();
     const seen = new Set();
     const checked = choices.map(choice => {
-      if (!object(choice) || !label(choice.id) || choice.id.length > 160 ||
+      if (!object(choice) || !only(choice, ['id', 'label', 'effectiveEdits']) ||
+          !label(choice.id) || choice.id.length > 160 ||
           seen.has(choice.id) || !label(choice.label)) malformed();
       seen.add(choice.id);
       return { id: choice.id, label: choice.label, effectiveEdits: choice.effectiveEdits,
@@ -127,12 +122,13 @@ export function reconcile(types, binding, submission, history) {
     });
     return { kind: result.kind, reason, choices: checked };
   }
-  if (choices !== undefined || !Array.isArray(effectiveEdits)) malformed();
+  if (!Array.isArray(effectiveEdits)) malformed();
   if (result.kind === 'Partial') {
+    if (!only(result, ['kind', 'effectiveEdits', 'unresolvedIndices', 'reason'])) malformed();
     if (!label(reason) || !effectiveEdits.length || !Array.isArray(indices) || !indices.length ||
         indices.length >= edits.length || indices.some((x, i) => !Number.isInteger(x) || x < 0 ||
           x >= edits.length || (i && x <= indices[i - 1]))) malformed();
-  } else if (result.kind !== 'Apply' || indices !== undefined || reason !== undefined) malformed();
+  } else if (result.kind !== 'Apply' || !only(result, ['kind', 'effectiveEdits'])) malformed();
   return { kind: result.kind, candidate: candidate(effectiveEdits), effectiveEdits,
     ...(indices ? { unresolvedIndices: indices, reason } : {}) };
 }

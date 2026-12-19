@@ -11,7 +11,11 @@ import { gzipSync } from 'node:zlib';
 import { pack } from 'tar-stream';
 import { snapshot, verifyCandidate } from '../host/types/tooling.js';
 import { bundlePath, loadTypes } from '../host/types/registry.js';
+import { describeType, present, reconcile, validate } from '../host/types/fields.js';
 import { encode, sha256 } from '../host/types/trust.js';
+
+const dialect = 'https://json-schema.org/draft/2020-12/schema';
+const emptySettings = {$schema:dialect,type:'object',properties:{},additionalProperties:false};
 
 function workingDirectory(t) {
   const directory = mkdtempSync(join(tmpdir(), 'pims-type-test-'));
@@ -40,8 +44,8 @@ function publisher() {
 const source = [
   "import { calls } from './shared.js';",
   'export default {',
-  '  settingsSchema: { type: "object", properties: {}, additionalProperties: false },',
-  '  describe(s) { return { maximum: s.limit }; },',
+  '  settingsSchema: { $schema: "' + dialect + '", type: "object", properties: { limit: { type: "integer" } }, additionalProperties: false },',
+  '  describe(s) { return { $schema: "' + dialect + '", type: "integer", maximum: s.limit }; },',
   '  validate(value, settings) { return value <= settings.limit; },',
   '  interpret(current, input, settings) { return { input, calls: calls() }; },',
   '  apply(current, edit) { return current + edit.input; },',
@@ -125,7 +129,7 @@ test('API 2 requires describe and rejects signed releases targeting other contra
   const item = await release(dir);
   const receipt = await mount(dir, [item]);
   const { run } = await loadTypes(dir, receipt.fingerprint);
-  assert.deepEqual(run(item.pin, 'describe', { limit: 0 }), { maximum: 0 });
+  assert.deepEqual(run(item.pin, 'describe', { limit: 0 }), { $schema: dialect, type: 'integer', maximum: 0 });
   const incomplete = await release(dir, { code: source.replace('describe(', 'other(') });
   await assert.rejects(mount(join(dir, 'incomplete'), [incomplete]), /execution/);
   for (const apiVersion of ['1.0.0', '3.0.0']) {
@@ -189,7 +193,7 @@ test('candidate preflight rejects invalid packages without changing the active i
   const original = await mount(dir, [a]);
   for (const options of [
     { code: source.replace('merge(', 'other(') },
-    { code: source.replace('properties: {}', 'properties: []') },
+    { code: source.replace('properties: { limit: { type: "integer" } }', 'properties: []') },
     { code: "import 'node:fs';\n" + source },
     { code: "import '../outside.js';\n" + source },
     { metadata: { scripts: { postinstall: 'exit 1' } } },
@@ -220,4 +224,110 @@ test('calls get JSON only, no ambient access, and bounded execution', async t =>
   assert.throws(() => run(pin, 'apply', 1, {}), /exceeded/);
   assert.throws(() => run(pin, 'apply', 0, 'x'.repeat(1024 * 1024)), /too large/);
   assert.deepEqual(run(pin, 'apply', 0, {}), Array(9).fill('undefined'));
+});
+
+test('TYPE-01 each of the six API 2 operations is independently mandatory', async t => {
+  const dir = workingDirectory(t);
+  const original = await mount(dir, [await release(dir)]);
+  for (const method of ['describe', 'validate', 'interpret', 'apply', 'diff', 'merge']) {
+    const item = await release(dir, { code: source.replace(method + '(', 'other(') });
+    await assert.rejects(mount(dir, [item], 'types.lock.json.pending'), /execution/, method);
+  }
+  assert.deepEqual((await loadTypes(dir)).receipt, original);
+});
+
+test('TYPE-04 preflight rejects invalid settings schemas without activating a candidate', async t => {
+  const dir = workingDirectory(t);
+  const original = await mount(dir, [await release(dir)]);
+  for (const alteration of [
+    s => s.replace('2020-12', '2019-09'),
+    s => s.replace('type: "integer"', 'type: "not-a-type"'),
+    s => s.replace('type: "integer"', '$ref: "https://example.invalid/schema"'),
+    s => s.replace('type: "integer"', '$ref: "#/$defs/missing"'),
+    s => s.replace('type: "integer"', '$dynamicRef: "#unknown"')
+  ]) {
+    const item = await release(dir, { code: alteration(source) });
+    await assert.rejects(mount(dir, [item], 'types.lock.json.pending'), /settings schema/);
+    assert.deepEqual((await loadTypes(dir)).receipt, original);
+  }
+});
+
+test('FIELD-01 TYPE-04 require both declared settings and a valid configured description', async t => {
+  const dir = workingDirectory(t);
+  const item = await release(dir);
+  await mount(dir, [item]);
+  const types = await loadTypes(dir);
+  const binding = {pin: item.pin, settings: {limit: 2}};
+  const schema = describeType(types, binding);
+  assert.equal(schema.maximum, 2);
+  for (const settings of [{limit: 1.5}, {limit: 0, extra: true}]) {
+    assert.throws(() => describeType(types, {...binding, settings}), /settings/);
+  }
+  // A signed type can accidentally claim a value is valid outside its own description.
+  const incorrect = await release(dir, {code: source.replace('value <= settings.limit', 'true')});
+  await mount(dir, [incorrect]);
+  const loaded = await loadTypes(dir);
+  const ref = {...binding, pin: incorrect.pin};
+  validate(loaded, ref, 2);
+  assert.throws(() => validate(loaded, ref, 3), /schema|description/);
+  // A schema match alone can never confer domain validity.
+  const stricter = {...types, run: (pin, op, ...args) =>
+    op === 'validate' ? false : types.run(pin, op, ...args)};
+  assert.throws(() => validate(stricter, binding, 2), /violates/);
+});
+
+test('TYPE-04 reject invalid descriptions and resolve references within one document', async t => {
+  const dir = workingDirectory(t);
+  const item = await release(dir);
+  await mount(dir, [item]);
+  const {pin} = item;
+  const types = await loadTypes(dir);
+  const binding = {pin, settings: {limit: 3}};
+  const withSchema = schema => ({...types, run: (p, op, ...args) =>
+    op === 'describe' ? { $schema: dialect, ...schema } : types.run(p, op, ...args)});
+  for (const bad of [
+    {type:'bogus'}, {type:'array', maxItems:-1}, {$ref:'#/$defs/missing'}, {$dynamicRef:'#missing'},
+    {$ref:'https://example.invalid/type'}, {$async:true, type:'integer'},
+    {$defs:{hidden:{$ref:'https://example.invalid/schema'}}}, {$schema:'wrong'},
+    {$defs:{other:{$schema:'wrong'}}}, {$defs:{hidden:{$ref:'#/$defs/missing'}}}
+  ]) assert.throws(() => describeType(withSchema(bad), binding), /schema/);
+  const local = withSchema({$ref:'#/$defs/n', $defs:{n:{type:'integer', maximum:2}}});
+  validate(local, binding, 2);
+  assert.throws(() => validate(local, binding, 3), /schema|description/);
+  const named = withSchema({$ref:'#count', $defs:{n:{$anchor:'count',type:'integer',maximum:2}}});
+  validate(named, binding, 2);
+  assert.throws(() => validate(named, binding, 3), /schema|description/);
+  // A literal property called $ref does not request a schema dependency.
+  describeType(withSchema({type:'object',properties:{$ref:{type:'string'}}}), binding);
+  validate(withSchema({type:'integer', maximum:3}), binding, 3);
+});
+
+test('TYPE-04 REVIEW-03 merge outcomes and choices have closed shapes before replay', () => {
+  const binding = {pin:{id:'fixture'},settings:{}};
+  const submission = {kind:'edit', request:{baseVersion:1}, base:present(1),
+    edits:[1,1], proposed:present(3)};
+  const history = [{state:present(1), kind:'initialize'}];
+  const original = structuredClone({submission,history});
+  const choice = {id:'one',label:'One',effectiveEdits:[1]};
+  const outcomes = [
+    {kind:'Apply',effectiveEdits:[1,1]},
+    {kind:'Partial',effectiveEdits:[1],unresolvedIndices:[1],reason:'Overlap'},
+    {kind:'NeedsReview',reason:'Overlap',choices:[choice]}
+  ];
+  const evaluate = result => reconcile({
+    receipt:{packages:[{id:'fixture',apiVersion:'2.0.0',settingsSchema:emptySettings}]},
+    run(_pin,op,a,b) {
+      if (op === 'apply') return a+b;
+      if (op === 'describe') return {$schema:dialect,type:'integer'};
+      if (op === 'validate') return Number.isInteger(a);
+      if (op === 'merge') return result;
+      throw Error(op);
+    }
+  },binding,submission,history);
+  for (const result of outcomes) {
+    assert.equal(evaluate(result).kind, result.kind);
+    assert.throws(() => evaluate({...result,extra:1}), /reconciliation/);
+  }
+  assert.throws(() => evaluate({...outcomes[2],choices:[{...choice,extra:1}]}), /reconciliation/);
+  assert.deepEqual({submission,history}, original);
 });
