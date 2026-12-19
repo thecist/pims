@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { extract } from 'tar-stream';
 import { createEngine } from './runtime.js';
+import { matchesSchema } from './schema.js';
 import { encode, sha256, verifyRelease } from './trust.js';
 
 export const format = 'pims.types.v1';
@@ -133,7 +134,7 @@ export async function loadTypes(directory, expected, filename = 'types.lock.json
     const invoke = (operation, args) => engine.run(modules, entry, operation, args);
     const schema = invoke('inspect', []);
     if (schema?.type !== 'object' || !isObject(schema.properties) ||
-        typeof schema.additionalProperties !== 'boolean') {
+        typeof schema.additionalProperties !== 'boolean' || !matchesSchema(schema)) {
       throw new Error('Invalid settings schema.');
     }
     onVerified?.({ pin, manifest, entry, modules });

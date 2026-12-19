@@ -34,7 +34,9 @@ function nullable() {
   const pin = { id: 'sha256:'+'1'.repeat(64), version:'2.0.0', digest:'sha256:'+'2'.repeat(64),
     manifestDigest:'sha256:'+'3'.repeat(64) };
   const types = {
-    receipt: { packages: [{...pin, name:'nullable', apiVersion:'2.0.0', settingsSchema:{}}] },
+    receipt: { packages: [{...pin, name:'nullable', apiVersion:'2.0.0', settingsSchema:{
+      $schema:'https://json-schema.org/draft/2020-12/schema', type:'object', properties:{}, additionalProperties:false
+    }}] },
     run(_pin, op, value) {
       if (op === 'describe') return { $schema:'https://json-schema.org/draft/2020-12/schema',type:'null' };
       if (op === 'validate') return value === null;
@@ -156,6 +158,39 @@ test('null is a present value, empty is distinct, and direct writes cannot bypas
   assert.deepEqual((await call('GET',path+'/cells/'+text.id)).history.map(h=>h.state.value),['read','changed']);
   for (const url of [path,'']) await call('DELETE',url,owner,undefined,404);
   assert.deepEqual(await request(app,'GET','/v1/workspace/export',owner),snapshot);
+});
+
+test('TYPE-04 invalid configuration, values and merge results leave persisted history unchanged', async t => {
+  const pin = { id: 'sha256:' + '1'.repeat(64), version:'2.0.0', digest:'sha256:' + '2'.repeat(64),
+    manifestDigest: 'sha256:' + '3'.repeat(64) };
+  const $schema = 'https://json-schema.org/draft/2020-12/schema';
+  const settingsSchema = { $schema, type:'object', properties:{}, additionalProperties:false };
+  const types = {
+    receipt: { packages: [{...pin, name:'counter', apiVersion:'2.0.0', settingsSchema}] },
+    run(_pin, op, a, b) {
+      if (op === 'describe') return { $schema, type:'integer', maximum:5 };
+      if (op === 'validate') return true; // A faulty type ignores its own declared limit.
+      if (op === 'interpret') return b;
+      if (op === 'apply') return a + b;
+      if (op === 'merge') return {kind:'Apply', effectiveEdits:[1], extra:true};
+      throw Error(op);
+    }
+  };
+  const {app, call, owner, field} = await setup(t, types);
+  const snapshot = () => request(app, 'GET', '/v1/workspace/export', owner);
+  const initial = await snapshot();
+  await field('Invalid', pin, {undeclared:1}, false, 'automatic', 400);
+  assert.deepEqual(await snapshot(), initial);
+  const counter = await field('Count', pin, {}, true, 'automatic');
+  const beforeRow = await snapshot();
+  await call('POST', '/rows', owner, {values:{[counter.id]:6}}, 400);
+  assert.deepEqual(await snapshot(), beforeRow);
+  const row = await call('POST', '/rows', owner, {values:{[counter.id]:1}}, 201);
+  const path = '/rows/' + row.id + '/cells/' + counter.id;
+  const beforeProposal = await snapshot();
+  await call('POST', path + '/proposals', owner, proposal(1, 1), 400);
+  assert.deepEqual(await snapshot(), beforeProposal);
+  assert.equal((await call('GET', path)).version, 1);
 });
 
 const installation = process.env.PIMS_TEST_TYPES;

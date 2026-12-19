@@ -63,7 +63,9 @@ test('REVIEW-01 and REVIEW-04 reject an arbitrary decision target at the HTTP bo
 test('REVIEW-05 and SYNC-01 owner can self-approve, read-only users cannot act or see private decisions',async t=>{
   const pin={id:'sha256:'+'a'.repeat(64),version:'2.0.0',
     digest:'sha256:'+'b'.repeat(64),manifestDigest:'sha256:'+'c'.repeat(64)};
-  const types={receipt:{packages:[{...pin,apiVersion:'2.0.0'}]},run(_pin,op,...args){
+  const types={receipt:{packages:[{...pin,apiVersion:'2.0.0',settingsSchema:{
+    $schema:'https://json-schema.org/draft/2020-12/schema', type:'object', properties:{}, additionalProperties:false
+  }}]},run(_pin,op,...args){
     if (op==='describe') return {$schema:'https://json-schema.org/draft/2020-12/schema',type:'string'};
     if (op==='validate') return typeof args[0]==='string';
     if (op==='interpret') return args[1];
