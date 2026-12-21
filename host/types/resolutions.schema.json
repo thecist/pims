@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PIMS API 2 draft resolution list, revision 1",
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 160
+    },
+    "resolution": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "label",
+            "kind",
+            "effectiveEdits"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "label": {
+              "$ref": "#/$defs/text"
+            },
+            "kind": {
+              "const": "Apply"
+            },
+            "effectiveEdits": {
+              "type": "array"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "label",
+            "kind",
+            "effectiveEdits",
+            "unresolvedIndices",
+            "reason"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "label": {
+              "$ref": "#/$defs/text"
+            },
+            "kind": {
+              "const": "Partial"
+            },
+            "effectiveEdits": {
+              "type": "array",
+              "minItems": 1
+            },
+            "unresolvedIndices": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "reason": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "label",
+            "kind",
+            "reason"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "label": {
+              "$ref": "#/$defs/text"
+            },
+            "kind": {
+              "const": "Return"
+            },
+            "reason": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "resolutions",
+    "selectedId"
+  ],
+  "properties": {
+    "resolutions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/resolution"
+      }
+    },
+    "selectedId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reason": {
+      "$ref": "#/$defs/text"
+    }
+  },
+  "if": {
+    "properties": {
+      "selectedId": {
+        "type": "null"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "reason": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  }
+}

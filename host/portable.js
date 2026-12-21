@@ -2,7 +2,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { invalid } from './errors.js';
 import { expand, rowState, saveVersion } from './history.js';
 import { tableIds } from './ids.js';
-import { empty, interpret, reconcile, replay, resolution, validate, validText } from './types/fields.js';
+import { empty, interpret, reconcile, replay, resolution, resolutionReceipt, validate, validText } from './types/fields.js';
 
 export const manifestFormat = 'pims.workspace.v3';
 
@@ -149,29 +149,34 @@ function checkReceipt(types, binding, history, receipt, previous) {
     check(Object.keys(choice).every(key => allowed.includes(key)) &&
       (choice.reason === undefined || (typeof choice.reason === 'string' && [...choice.reason].length <= 1024)));
   } else check(equal(actor,author) && equal(choice,{action:choice.action}));
-  if (!['applied','partial'].includes(outcome)) {
-    check(version === undefined && ['return','reject','withdraw','superseded'].includes(outcome) &&
-      outcome === choice.action && (outcome !== 'withdraw' || equal(actor,author)));
+  if (['return','reject','withdraw','superseded'].includes(choice.action)) {
+    check(version === undefined && outcome === choice.action && (outcome !== 'withdraw' || equal(actor,author)) &&
+      decision.resolutionId === undefined && decision.unresolvedIndices === undefined);
     return;
   }
-  const change = history[headVersion];
-  check(version === headVersion+1 && change?.proposalId === proposalId &&
-    change.revision === revision && change.kind === kind);
   const full = {request,base,...original};
   const preview = reconcile(types,binding,full,history.slice(0,headVersion));
   const head = history[headVersion-1]?.state ?? empty;
-  check(outcome === (preview.kind === 'Partial' ? 'partial' : 'applied'));
-  check(equal(decision.unresolvedIndices,preview.unresolvedIndices));
-  if (choice.action === 'automatic') check(binding.approval !== 'manual' &&
-    (preview.kind === 'Apply' || binding.approval === 'allowPartial'));
+  const change = history[headVersion];
+  if (outcome !== 'return') check(version === headVersion+1 && change?.proposalId === proposalId &&
+    change.revision === revision && change.kind === kind);
   // A retired decision can be preserved as history only. No write handler
   // accepts this action. Verify its recorded edits instead of generating new ones.
   if (choice.action === 'replace') {
-    check(preview.kind === 'NeedsReview' && head.present && kind === 'edit' &&
+    check(outcome === 'applied' && !preview.resolutions && preview.kind === 'NeedsReview' &&
+      decision.unresolvedIndices === undefined && head.present && kind === 'edit' &&
       equal(change.state.value,choice.target));
     return;
   }
   const selected = resolution(types,binding,head,full,preview,choice);
+  const expected = resolutionReceipt(preview,selected);
+  check(outcome === expected.outcome && equal(decision.unresolvedIndices,expected.unresolvedIndices) &&
+    decision.resolutionId === expected.resolutionId);
+  if (preview.resolutions) {
+    check(equal(decision,{actor,headVersion,request:choice,...expected,
+      ...(outcome === 'return' ? {} : {version:headVersion+1})}));
+  }
+  if (outcome === 'return') return;
   check(equal(selected.candidate,change.state) && equal(selected.effectiveEdits,change.effectiveEdits));
 }
 

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { invalid, conflict } from '../errors.js';
 import { matchesSchema } from './schema.js';
+import resultSchema from './resolutions.schema.json' with {type:'json'};
 
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const label = x => typeof x === 'string' && x.trim().length > 0;
@@ -16,10 +17,14 @@ function run(types, binding, operation, ...args) {
   }
 }
 
-export function describeType(types, binding) {
-  const { pin, settings } = binding;
-  const found = types?.receipt.packages.find(p =>
+function installation(types, pin) {
+  return types?.receipt.packages.find(p =>
     ['id', 'version', 'digest', 'manifestDigest'].every(k => p[k] === pin[k]));
+}
+
+export function describeType(types, binding) {
+  const found = installation(types, binding.pin);
+  const { settings } = binding;
   if (found?.apiVersion !== '2.0.0') throw invalid('An exact installed API 2 pin is required.');
   if (!matchesSchema(found.settingsSchema, settings)) throw invalid('Invalid type settings.');
   const schema = run(types, binding, 'describe', settings);
@@ -88,6 +93,38 @@ export function interpret(types, binding, base, request) {
   return { kind: 'edit', proposed: present(value), edits };
 }
 
+// Validate and replay every offer before exposing any of them. The host adds
+// candidates and derives the preview status. The package cannot supply either.
+function resolutionList(result, count, candidate) {
+  const malformed = () => { throw invalid('Invalid reconciliation result.'); };
+  if (!matchesSchema(resultSchema,result)) malformed();
+  const ids = new Set();
+  const resolutions = result.resolutions.map(offer => {
+    if (ids.has(offer.id)) malformed();
+    ids.add(offer.id);
+    if (offer.kind === 'Return') return offer;
+    if (offer.kind === 'Partial') {
+      const remaining = offer.unresolvedIndices;
+      if (remaining.length >= count || remaining.some((x,i) => x >= count || (i && x <= remaining[i-1]))) {
+        malformed();
+      }
+    }
+    return {...offer,candidate:candidate(offer.effectiveEdits)};
+  });
+  const selected = resolutions.find(r => r.id === result.selectedId);
+  if (!selected && result.selectedId !== null) malformed();
+  return {...result,resolutions,kind:selected?.kind ?? 'NeedsReview'};
+}
+
+export function canAutoApprove(policy, preview) {
+  const selected = preview.resolutions
+    ? preview.resolutions.find(r => r.id === preview.selectedId) : preview;
+  if (!selected || !['Apply','Partial','Return'].includes(selected.kind)) return false;
+  if (policy === 'automatic') return selected.kind === 'Apply';
+  if (policy === 'allowPartial') return selected.kind === 'Apply' || selected.kind === 'Partial';
+  return Array.isArray(policy?.automatic) && policy.automatic.includes(selected.kind);
+}
+
 export function reconcile(types, binding, submission, history) {
   const { base, request, edits, proposed, kind } = submission;
   const since = history.slice(request.baseVersion);
@@ -106,6 +143,10 @@ export function reconcile(types, binding, submission, history) {
   const malformed = () => { throw invalid('Invalid reconciliation result.'); };
   if (!object(result)) malformed();
   const candidate = list => present(replay(types, binding, head.value, list));
+  if (installation(types,binding.pin)?.mergeFormat === 'pims.resolutions.v1') {
+    return resolutionList(result,edits.length,candidate);
+  }
+  // Preserve the signed API 2.0.0 releases and their historical previews.
   const { effectiveEdits, unresolvedIndices: indices, reason, choices } = result;
   if (result.kind === 'NeedsReview') {
     if (!only(result, ['kind', 'reason', 'choices']) || !label(reason)) malformed();
@@ -151,7 +192,7 @@ export function materialize(types, binding, history, submission) {
 // submitted value. No caller-provided value is accepted here.
 export function resolution(types, binding, head, submission, preview, request) {
   if (request.action === 'choose') {
-    const choice = preview.choices?.find(c => c.id === request.choiceId);
+    const choice = (preview.resolutions ?? preview.choices)?.find(c => c.id === request.choiceId);
     if (!choice) throw invalid('Choose an offered resolution.');
     return choice;
   }
@@ -168,5 +209,24 @@ export function resolution(types, binding, head, submission, preview, request) {
   if (!['approve','automatic'].includes(request.action) || preview.kind === 'NeedsReview') {
     throw conflict('Select an explicit resolution or return the proposal.');
   }
-  return preview;
+  if (request.action === 'automatic' && !canAutoApprove(binding.approval,preview)) {
+    throw conflict('The selected resolution requires approval.');
+  }
+  if (!preview.resolutions) return preview;
+  const selected = preview.resolutions.find(r => r.id === preview.selectedId);
+  if (!selected) throw conflict('Choose an offered resolution.');
+  return selected;
+}
+
+// Use the chosen kind for both writes and replay. On the original API 2
+// choices have no kind and always apply a complete resolution.
+export function resolutionReceipt(preview, selected) {
+  const kind = selected.kind ?? 'Apply';
+  const reason = preview.resolutions ? selected.reason : preview.reason;
+  return {
+    outcome: kind === 'Return' ? 'return' : kind === 'Partial' ? 'partial' : 'applied',
+    ...(preview.resolutions && selected.id ? {resolutionId:selected.id} : {}),
+    ...(reason ? {reason} : {}),
+    ...(kind === 'Partial' ? {unresolvedIndices:selected.unresolvedIndices} : {})
+  };
 }

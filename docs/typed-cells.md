@@ -19,7 +19,7 @@ For this host, ship a [signed, self-contained ES module](../host/README.md#runti
 
 Both schemas must be self-contained JSON objects declaring `"$schema": "https://json-schema.org/draft/2020-12/schema"`. The current installer requires an object settings schema with `properties` and a boolean `additionalProperties`. The host checks that schema before activation, the settings and configured description when binding, and both the configured schema and type validator on writes. A separate, bounded QuickJS runtime checks schemas offline. References must resolve within the document. The host never loads a schema from a URL.
 
-Merge results have closed shapes. The host rejects unexpected fields, invalid indices, duplicate choice IDs or unreplayable candidates before accepting a change.
+Merge results have closed shapes. The host rejects unexpected fields, invalid indices, duplicate choice IDs or unreplayable candidates before accepting a change. Unmarked API 2 packages continue to use these shapes and replay their existing decisions.
 
 - `Apply` carries `kind` and `effectiveEdits`. The array can be empty for an already satisfied proposal.
 - `Partial` adds a nonblank `reason` and increasing, zero-based `unresolvedIndices`. Both lists are nonempty. A safe subset must remain independent of the unresolved edits.
@@ -84,6 +84,23 @@ A stale head or superseded revision returns 409. If a proposal to add 15 minutes
 - A decision can approve an available candidate, return the revision, reject it or select an offered `choiceId` with `choose`. For an edit conflict on a present value, `keep` records the current value with an empty transition. `acceptProposed` uses the exact submitted value. The latter calls the type's diff to realize that target and verifies replay. Clients cannot supply a value on a decision. A different value requires a separate proposal.
 - All grants are read-only. A session scope can only restrict resource permissions. Only the owner with `tables:write` may submit or decide. Only an authorized author may withdraw. Approval rechecks the original author's current permission. Earlier proposals from a former collaborator remain attributed history. They confer no write permission.
 - GET `/v1/tables/{tableId}/changes?after=0` for up to 100 visible events. Continue with the returned string `nextCursor`. Treat it as opaque and keep it separately for each table and viewer. Submissions, withdrawals and decisions can advance it without a new cell version. Read the affected resources for details. After a change of identity or permissions, refresh the snapshot. There is no stream.
+
+## Resolution lists in development
+
+A signed package can opt in by declaring `"pimsMerge":"pims.resolutions.v1"` in its archived package.json. The installation receipt exposes `mergeFormat`. An unknown declaration fails verification. Older installations keep their original contract. Install this draft only on a compatible host. Existing fields keep their pins.
+
+The [result schema](../host/types/resolutions.schema.json) requires `resolutions` and `selectedId`. Every offer has its own ID, label and kind. The host checks all offers, including unselected ones, against the same head. It derives each candidate by replay, adds the selected kind to the preview and derives `NeedsReview` from an explicit null with a reason. There is no automatic choice in that case, even for one offer.
+
+| Field approval | Eligible selections |
+| --- | --- |
+| `manual` | None |
+| `automatic` | Apply |
+| `allowPartial` | Apply and Partial |
+| `{"automatic":["Apply","Return"]}` | Only the listed kinds. Any subset of Apply, Partial and Return can be enabled. |
+
+An ineligible selection leaves the proposal pending. The host never falls through to another offer. An eligible owner can approve the selection or send `action: "choose"` with an offered `choiceId` and the exact proposal ID, revision and head version. An offer cannot be edited. Separate review actions, including explicit return and rejection, keep their original meaning. Only unresolved edit conflicts allow the existing keep and exact-proposal actions. A custom edit needs its own proposal.
+
+An approved offer records its `resolutionId` separately from the original request, actor and decision. Apply completes the revision, including an already satisfied intent with no edits. Partial records a new version and identifies the remaining original operations by index. Return keeps the head and version unchanged, records a private decision with a reason and leaves the entire revision available for explicit rework. Authors refresh authorized history and revise from the current head. There is no automatic retry. Initialize, clear and cell presence conflicts still belong to the host.
 
 ## Recovery and tests
 

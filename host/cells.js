@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { conflict, forbidden, hidden, invalid } from './errors.js';
-import { empty, present, interpret, reconcile, resolution, materialize } from './types/fields.js';
+import { empty, present, interpret, reconcile, resolution, materialize,
+  canAutoApprove, resolutionReceipt } from './types/fields.js';
 import { references, receiptIds, cellValues } from './ids.js';
 import { atVersion, expand, rowState, saveVersion } from './history.js';
 
@@ -63,18 +64,18 @@ async function decide(db, types, ids, cell, actor, proposal, request, preview) {
   const decision = { actor, request, headVersion: cell.version, outcome: action };
   if (['approve','choose','keep','acceptProposed','automatic'].includes(action)) {
     const selected = resolution(types,cell.binding,cell.state,submission,preview,request);
-    const next = cell.version + 1;
-    const { candidate, effectiveEdits } = selected;
-    const transition = { kind: submission.kind, proposalId, revision, state: candidate, effectiveEdits };
-    await saveVersion(db,rowId,fieldId,next,cell.state,transition);
-    if (candidate.present) cell.values[fieldId] = candidate.value;
-    else delete cell.values[fieldId];
-    await db.query('UPDATE pims_rows SET cells=$2 WHERE id=$1', [rowId,cell.values]);
-    decision.version = next;
-    decision.outcome = preview.kind === 'Partial' ? 'partial' : 'applied';
-    if (preview.reason) decision.reason = preview.reason;
-    if (preview.kind === 'Partial') decision.unresolvedIndices = preview.unresolvedIndices;
-    await record(db, tableId, { kind: 'cell', rowId, fieldId, version: next });
+    Object.assign(decision,resolutionReceipt(preview,selected));
+    if (decision.outcome !== 'return') {
+      const next = cell.version + 1;
+      const { candidate, effectiveEdits } = selected;
+      const transition = { kind: submission.kind, proposalId, revision, state: candidate, effectiveEdits };
+      await saveVersion(db,rowId,fieldId,next,cell.state,transition);
+      if (candidate.present) cell.values[fieldId] = candidate.value;
+      else delete cell.values[fieldId];
+      await db.query('UPDATE pims_rows SET cells=$2 WHERE id=$1', [rowId,cell.values]);
+      decision.version = next;
+      await record(db, tableId, { kind: 'cell', rowId, fieldId, version: next });
+    }
   }
   const changed = await db.query(
     `UPDATE pims_proposals SET decision=$4 WHERE table_id=$1 AND proposal_id=$2 AND revision=$3
@@ -139,8 +140,7 @@ export function cellRequest(store, types, session, ids, operation, request) {
       const proposal = { ...created.rows[0], submission };
       await record(db, tableId, { kind: 'submitted', rowId, fieldId, proposalId, revision }, actor);
       const result = preview(proposal);
-      if ((result.kind === 'Apply' && binding.approval !== 'manual') ||
-          (result.kind === 'Partial' && binding.approval === 'allowPartial')) {
+      if (canAutoApprove(binding.approval,result)) {
         return decide(db, types, ids, cell, actor, proposal, { action: 'automatic' }, result);
       }
       return { ...receipt(proposal), preview: result };
