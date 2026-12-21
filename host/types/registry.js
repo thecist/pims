@@ -97,7 +97,10 @@ async function unpack(archive, manifest, contents) {
     modules.set(path, file.source);
   }
   if (!modules.has(pkg.exports.slice(2))) throw new Error('Missing type entry point.');
-  return { entry: pkg.exports, modules, count: files.size };
+  if (pkg.pimsMerge !== undefined && pkg.pimsMerge !== 'pims.resolutions.v1') {
+    throw new Error('Unsupported type merge format.');
+  }
+  return { entry: pkg.exports, modules, count: files.size, mergeFormat: pkg.pimsMerge };
 }
 
 function isObject(value) {
@@ -129,7 +132,7 @@ export async function loadTypes(directory, expected, filename = 'types.lock.json
   for (const pin of pins) {
     const bundle = readBundle(bundlePath(directory, pin));
     const manifest = verifyRelease(pin, bundle);
-    const { entry, modules, count } = await unpack(bundle['package.tgz'], manifest, contents);
+    const { entry, modules, count, mergeFormat } = await unpack(bundle['package.tgz'], manifest, contents);
     fileCount += count;
     const invoke = (operation, args) => engine.run(modules, entry, operation, args);
     const schema = invoke('inspect', []);
@@ -138,7 +141,8 @@ export async function loadTypes(directory, expected, filename = 'types.lock.json
       throw new Error('Invalid settings schema.');
     }
     onVerified?.({ pin, manifest, entry, modules });
-    packages.push({ ...pin, name: manifest.name, apiVersion: manifest.apiVersion, settingsSchema: schema });
+    packages.push({ ...pin, name: manifest.name, apiVersion: manifest.apiVersion, settingsSchema: schema,
+      ...(mergeFormat ? {mergeFormat} : {}) });
     releases.set(releaseKey(pin), { pin, invoke });
   }
   return {

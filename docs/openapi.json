@@ -112,11 +112,37 @@
                 "type": "boolean"
               },
               "approval": {
-                "type": "string",
-                "enum": [
-                  "manual",
-                  "automatic",
-                  "allowPartial"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "automatic",
+                      "allowPartial"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "automatic": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "Apply",
+                            "Partial",
+                            "Return"
+                          ]
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 3
+                      }
+                    },
+                    "required": [
+                      "automatic"
+                    ],
+                    "additionalProperties": false
+                  }
                 ]
               }
             },
@@ -190,6 +216,12 @@
           "settingsSchema": {
             "type": "object",
             "additionalProperties": true
+          },
+          "mergeFormat": {
+            "type": "string",
+            "enum": [
+              "pims.resolutions.v1"
+            ]
           }
         },
         "required": [
@@ -1656,11 +1688,37 @@
                         "type": "boolean"
                       },
                       "approval": {
-                        "type": "string",
-                        "enum": [
-                          "manual",
-                          "automatic",
-                          "allowPartial"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "manual",
+                              "automatic",
+                              "allowPartial"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "automatic": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "Apply",
+                                    "Partial",
+                                    "Return"
+                                  ]
+                                },
+                                "uniqueItems": true,
+                                "maxItems": 3
+                              }
+                            },
+                            "required": [
+                              "automatic"
+                            ],
+                            "additionalProperties": false
+                          }
                         ]
                       }
                     },

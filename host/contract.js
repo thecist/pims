@@ -19,7 +19,10 @@ const digest = { type: 'string', pattern: '^sha256:[0-9a-f]{64}$' };
 export const pin = obj({ id: digest, version: str, digest, manifestDigest: digest });
 export const binding = obj({
   pin, settings: attrs, required: { type: 'boolean' },
-  approval: { type: 'string', enum: ['manual', 'automatic', 'allowPartial'] }
+  approval: { anyOf: [
+    { type: 'string', enum: ['manual', 'automatic', 'allowPartial'] },
+    obj({ automatic: { ...array({type:'string',enum:['Apply','Partial','Return']}), uniqueItems:true, maxItems:3 } })
+  ] }
 });
 const natural = { type: 'integer', minimum: 0, maximum: 2147483647 };
 const revision = { ...natural, minimum: 1 };
@@ -32,7 +35,8 @@ export const schemas = {
   Workspace: obj({ id, name }),
   TypeRef: { anyOf: [obj({ id: exact(textType.id), version: exact(textType.version) }), binding] },
   Field: obj({ ...fields, valueSchema: attrs }, Object.keys(fields)),
-  Installation: obj({ ...pin.properties, apiVersion: str, name: str, settingsSchema: attrs }),
+  Installation: obj({ ...pin.properties, apiVersion: str, name: str, settingsSchema: attrs,
+    mergeFormat: exact('pims.resolutions.v1') },[...Object.keys(pin.properties),'apiVersion','name','settingsSchema']),
   Proposal: { oneOf: [
     obj({ ...proposal, inputs: { ...array({}), minItems: 1, maxItems: 64 } }),
     obj({ ...proposal, initialize: {} }),

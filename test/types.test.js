@@ -17,6 +17,57 @@ import { encode, sha256 } from '../host/types/trust.js';
 const dialect = 'https://json-schema.org/draft/2020-12/schema';
 const emptySettings = {$schema:dialect,type:'object',properties:{},additionalProperties:false};
 
+test('REVIEW-08/09 TYPE-04 only the explicit offer is eligible and all alternatives must replay', async () => {
+  const binding = {pin:{id:'fixture'},settings:{},approval:{automatic:['Return','Apply']}};
+  const submission = {kind:'edit',request:{baseVersion:1},base:present(1),edits:[1,2],proposed:present(4)};
+  const history = [{kind:'initialize',state:present(1)}];
+  const evaluate = (plan, mergeFormat = 'pims.resolutions.v1') => reconcile({
+    receipt:{packages:[{id:'fixture',apiVersion:'2.0.0',mergeFormat,settingsSchema:emptySettings}]},
+    run(_pin,op,a,b) {
+      if (op === 'apply') return a+b;
+      if (op === 'describe') return {$schema:dialect,type:'integer',maximum:4};
+      if (op === 'validate') return Number.isInteger(a);
+      if (op === 'merge') return plan;
+      throw Error(op);
+    }
+  },binding,submission,history);
+  const back = {kind:'Return',id:'back',label:'Revise',reason:'Return both'};
+  const apply = {kind:'Apply',id:'both',label:'Use both',effectiveEdits:[1,2]};
+  const partial = {kind:'Partial',id:'some',label:'Use one',reason:'Collision',effectiveEdits:[1],unresolvedIndices:[1]};
+  const options = [back,apply,partial];
+  const plan = {selectedId:'some',resolutions:options};
+  const result = evaluate(plan);
+  assert.equal(result.kind,'Partial');
+  assert.equal(result.resolutions[2].candidate.value,2);
+  const { canAutoApprove, resolution } = await import('../host/types/fields.js');
+  for (const resolutions of [options,[...options].reverse()]) {
+    for (const selectedId of ['some','both','back',null]) {
+      const preview = evaluate({selectedId,resolutions,reason:'Choose'});
+      assert.equal(canAutoApprove(binding.approval,preview),['both','back'].includes(selectedId));
+      assert.equal(canAutoApprove('allowPartial',preview),['some','both'].includes(selectedId));
+      assert.equal(canAutoApprove('automatic',preview),selectedId==='both');
+      assert.equal(canAutoApprove('manual',preview),false);
+      for (const option of options) assert.equal(resolution(null,binding,null,submission,preview,
+        {action:'choose',choiceId:option.id}).kind,option.kind);
+      const automatic = () => resolution(null,binding,null,submission,preview,{action:'automatic'});
+      if (['both','back'].includes(selectedId)) assert.equal(automatic().id,selectedId);
+      else assert.throws(automatic);
+    }
+  }
+  const lone = evaluate({selectedId:null,resolutions:[apply],reason:'Choose'});
+  assert.equal(lone.kind,'NeedsReview');
+  assert.equal(canAutoApprove('automatic',lone),false);
+  for (const bad of [null,{kind:'Apply',effectiveEdits:[]},{resolutions:options},
+    {...plan,selectedId:null},{...plan,selectedId:'other'},{...plan,resolutions:[]},
+    {...plan,resolutions:[...options,back]}, {...plan,resolutions:Array(33).fill(back)},
+    ...[{...apply,effectiveEdits:[9]}, {...apply,choices:[back]}, {...back,effectiveEdits:[]},
+      {...back,actor:'user'}, {...back,reason:''}, {...apply,kind:'NeedsReview'},
+      ...[[1,1],[0,1],[2],[],[-1]].map(unresolvedIndices=>({...partial,id:'bad',unresolvedIndices}))
+    ].map(x=>({...plan,resolutions:[partial,x]}))
+  ]) assert.throws(()=>evaluate(bad));
+  assert.throws(()=>evaluate(plan,null));
+});
+
 function workingDirectory(t) {
   const directory = mkdtempSync(join(tmpdir(), 'pims-type-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
