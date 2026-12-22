@@ -222,6 +222,12 @@
             "enum": [
               "pims.resolutions.v1"
             ]
+          },
+          "interpretFormat": {
+            "type": "string",
+            "enum": [
+              "pims.operations.v1"
+            ]
           }
         },
         "required": [
@@ -430,7 +436,23 @@
           },
           "submission": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {
+              "inputIndices": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2147483647
+                },
+                "description": "Original input index for each expanded edit, in order."
+              },
+              "returnDraft": {
+                "type": "array",
+                "items": {},
+                "description": "Optional private draft operations validated on the original base. Never automatically sent."
+              }
+            }
           },
           "decision": {
             "anyOf": [
@@ -767,6 +789,15 @@
                                       "edits": {
                                         "type": "array",
                                         "items": {}
+                                      },
+                                      "inputIndices": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 2147483647
+                                        },
+                                        "minItems": 1
                                       }
                                     },
                                     "required": [

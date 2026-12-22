@@ -1,15 +1,16 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { conflict, forbidden, hidden, invalid } from './errors.js';
 import { empty, present, interpret, reconcile, resolution, materialize,
-  canAutoApprove, resolutionReceipt } from './types/fields.js';
+  canAutoApprove, resolutionReceipt, storedSubmission, returnedSubmission } from './types/fields.js';
 import { references, receiptIds, cellValues } from './ids.js';
 import { atVersion, expand, rowState, saveVersion } from './history.js';
 
 const principal = ({issuer, subject}) => ({issuer, subject});
 const owner = access => access === 'owner';
-const receipt = p => ({
+const receipt = (types,binding,p) => ({
   proposalId: p.proposal_id, revision: p.revision, author: p.author,
-  submission: p.submission, decision: p.decision
+  submission: p.decision?.outcome === 'return' ? returnedSubmission(types,binding,p.submission) : p.submission,
+  decision: p.decision
 });
 
 // Serialize writes on the home table before allocating cursors. A newer visible
@@ -82,7 +83,7 @@ async function decide(db, types, ids, cell, actor, proposal, request, preview) {
      AND decision IS NULL`, [tableId, proposalId, revision, decision]);
   if (!changed.rowCount) throw conflict('This revision is closed.');
   await record(db, tableId, { kind: decision.outcome, ...reference }, author);
-  return receipt({ ...proposal, decision });
+  return receipt(types,cell.binding,{ ...proposal, decision });
 }
 
 export function cellRequest(store, types, session, ids, operation, request) {
@@ -95,6 +96,7 @@ export function cellRequest(store, types, session, ids, operation, request) {
     if (operation === 'version') return loadCell(db,ids,ids.version);
     const cell = await loadCell(db, ids);
     const { binding, history, state, version } = cell;
+    const view = proposal => receipt(types,binding,proposal);
     if (!read && !binding.pin) throw invalid('Use PATCH to change built-in text.');
     const restore = p => ({ ...receiptIds(p), submission: materialize(types,binding,history,p.submission) });
     const preview = p => reconcile(types, binding, p.submission, history);
@@ -103,7 +105,7 @@ export function cellRequest(store, types, session, ids, operation, request) {
         `SELECT * FROM pims_proposals WHERE table_id=$1 AND row_id=$2 AND field_id=$3
          AND ($4 OR author=$5) ORDER BY proposal_id,revision`,
         [tableId,rowId,fieldId,owner(access),actor]);
-      const proposals = rows.map(restore).map(p => ({ ...receipt(p), mine: equal(p.author, actor),
+      const proposals = rows.map(restore).map(p => ({ ...view(p), mine: equal(p.author, actor),
         ...(p.decision ? {} : { preview: preview(p) }) }));
       return { state, version, history, proposals };
     }
@@ -120,7 +122,7 @@ export function cellRequest(store, types, session, ids, operation, request) {
       if (latest && !equal(latest.author,actor)) throw forbidden();
       if (exact) {
         if (!equal(exact.submission.request, request)) throw conflict('Revision already used with different content.');
-        return exact.decision ? receipt(exact) : { ...receipt(exact), preview: preview(exact) };
+        return exact.decision ? view(exact) : { ...view(exact), preview: preview(exact) };
       }
       if (revision !== (latest?.revision ?? 0) + 1 || request.baseVersion > version) {
         throw conflict('Check the proposal revision and base version.');
@@ -136,14 +138,14 @@ export function cellRequest(store, types, session, ids, operation, request) {
       const created = await db.query(
         `INSERT INTO pims_proposals (table_id,row_id,field_id,proposal_id,revision,author,submission)
          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        [tableId,rowId,fieldId,proposalId,revision,actor,{request,kind:submission.kind,edits:submission.edits}]);
+        [tableId,rowId,fieldId,proposalId,revision,actor,storedSubmission(submission)]);
       const proposal = { ...created.rows[0], submission };
       await record(db, tableId, { kind: 'submitted', rowId, fieldId, proposalId, revision }, actor);
       const result = preview(proposal);
       if (canAutoApprove(binding.approval,result)) {
         return decide(db, types, ids, cell, actor, proposal, { action: 'automatic' }, result);
       }
-      return { ...receipt(proposal), preview: result };
+      return { ...view(proposal), preview: result };
     }
 
     if (!exact) throw hidden();
@@ -153,7 +155,7 @@ export function cellRequest(store, types, session, ids, operation, request) {
       throw invalid('The resolution does not match the action.');
     }
     if (exact.decision && equal(exact.decision.actor,actor) && equal(exact.decision.request,request)) {
-      return receipt(exact);
+      return view(exact);
     }
     if (latest !== exact || exact.decision || request.headVersion !== version) {
       throw conflict('Revision or head changed. Read the latest preview.');

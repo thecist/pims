@@ -11,11 +11,66 @@ import { gzipSync } from 'node:zlib';
 import { pack } from 'tar-stream';
 import { snapshot, verifyCandidate } from '../host/types/tooling.js';
 import { bundlePath, loadTypes } from '../host/types/registry.js';
-import { describeType, present, reconcile, validate } from '../host/types/fields.js';
+import { describeType, interpret, present, reconcile, validate } from '../host/types/fields.js';
 import { encode, sha256 } from '../host/types/trust.js';
 
 const dialect = 'https://json-schema.org/draft/2020-12/schema';
 const emptySettings = {$schema:dialect,type:'object',properties:{},additionalProperties:false};
+
+test('TYPE-06 only a marked archive expands inputs, with exact order and no empty or open batches', async t => {
+  const pimsMerge = 'pims.resolutions.v1', pimsInterpret = 'pims.operations.v1';
+  for (const metadata of [{pimsInterpret},{pimsMerge,pimsInterpret:'other'}]) {
+    const dir = workingDirectory(t);
+    await assert.rejects(mount(dir,[await release(dir,{metadata})]),/interpret format/);
+  }
+  const dir = workingDirectory(t);
+  const installed = await mount(dir,[await release(dir,{metadata:{pimsMerge,pimsInterpret}})]);
+  assert.equal(installed.packages[0].interpretFormat,pimsInterpret);
+});
+
+test('TYPE-06 HISTORY-02 replay each input before interpreting the next, retaining its origin',()=>{
+  const binding={pin:{id:'fixture'},settings:{}};
+  const pkg={id:'fixture',apiVersion:'2.0.0',settingsSchema:emptySettings,interpretFormat:'pims.operations.v1'};
+  const seen=[];
+  const types={receipt:{packages:[pkg]},run(_pin,op,a,b) {
+    if(op==='interpret') { seen.push(a); return b; }
+    if(op==='apply') return a+(typeof b==='number'?b:1);
+    if(op==='describe') return {$schema:dialect,type:'integer',maximum:10};
+    if(op==='validate') return Number.isInteger(a);
+    throw Error(op);
+  }};
+  const execute=(...inputs)=>interpret(types,binding,present(0),{inputs});
+  const batch={operations:[4,2]};
+  assert.deepEqual(execute(batch,{operations:[1]}),
+    {kind:'edit',proposed:present(7),edits:[4,2,1],inputIndices:[0,0,1]});
+  assert.deepEqual(seen,[0,6]);
+  for (const bad of [null,[],[1],{},1,{operations:[]},{operations:1},{...batch,extra:true},{operations:[11]}]) {
+    assert.throws(()=>execute(bad));
+  }
+  delete pkg.interpretFormat;
+  assert.deepEqual(execute(batch,[1,2]),{kind:'edit',proposed:present(2),edits:[batch,[1,2]]});
+});
+
+test('TYPE-06 a retry hint cannot replace the receipt or block a full return',async()=>{
+  const {returnedSubmission}=await import('../host/types/fields.js');
+  const binding={pin:{id:'fixture'},settings:{}};
+  const submission={kind:'edit',base:present(2),proposed:present(4),inputIndices:[0,0],edits:[0,2]};
+  const candidate=(edits)=>({selectedId:'yes',resolutions:[{kind:'Apply',id:'yes',label:'Apply',effectiveEdits:edits}]});
+  const project=plan=>returnedSubmission({
+    receipt:{packages:[{id:'fixture',apiVersion:'2.0.0',settingsSchema:emptySettings}]},
+    run(_pin,op,a,b) {
+      if(op==='merge') { if(plan===null) throw Error('No hint'); return plan; }
+      if(op==='apply') return a+b;
+      if(op==='describe') return {$schema:dialect,type:'integer'};
+      if(op==='validate') return Number.isInteger(a);
+      throw Error(op);
+    }
+  },binding,submission);
+  assert.deepEqual(project(candidate([2])),{...submission,returnDraft:[2]});
+  for(const plan of [null,{},candidate([5]),{...candidate([2]),selectedId:null,reason:'Choose'}]){
+    assert.deepEqual(project(plan),submission);
+  }
+});
 
 test('REVIEW-08/09 TYPE-04 only the explicit offer is eligible and all alternatives must replay', async () => {
   const binding = {pin:{id:'fixture'},settings:{},approval:{automatic:['Return','Apply']}};

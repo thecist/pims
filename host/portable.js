@@ -2,7 +2,8 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { invalid } from './errors.js';
 import { expand, rowState, saveVersion } from './history.js';
 import { tableIds } from './ids.js';
-import { empty, interpret, reconcile, replay, resolution, resolutionReceipt, validate, validText } from './types/fields.js';
+import { empty, interpret, reconcile, replay, resolution, resolutionReceipt, storedSubmission,
+  validate, validText } from './types/fields.js';
 
 export const manifestFormat = 'pims.workspace.v3';
 
@@ -35,10 +36,9 @@ export async function exportHistory(db, table) {
   for (const p of records.rows) {
     // Older receipts cached the base and proposed values. The base version
     // and original interpreted operations already identify both exactly.
-    const {request,kind,edits} = p.submission;
     cells.get(p.row_id + '/' + p.field_id).proposals.push({
       proposalId:p.proposal_id, revision:p.revision, author:p.author,
-      submission:{request,kind,edits}, decision:p.decision
+      submission:storedSubmission(p.submission), decision:p.decision
     });
   }
   for (const row of table.rows) {
@@ -132,7 +132,8 @@ function checkReceipt(types, binding, history, receipt, previous) {
     ['return','partial','superseded'].includes(previous.decision?.outcome));
   const base = history[request.baseVersion-1]?.state ?? empty;
   const original = interpret(types,binding,base,request);
-  check(original.kind === kind && equal(original.edits,edits));
+  check(original.kind === kind && equal(original.edits,edits) &&
+    equal(original.inputIndices,submission.inputIndices));
   if (!decision) return;
   const {actor,headVersion,outcome,version,request:choice} = decision;
   check(typeof actor?.issuer === 'string' && typeof actor.subject === 'string' &&

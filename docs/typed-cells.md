@@ -89,6 +89,12 @@ A stale head or superseded revision returns 409. If a proposal to add 15 minutes
 
 A signed package can opt in by declaring `"pimsMerge":"pims.resolutions.v1"` in its archived package.json. The installation receipt exposes `mergeFormat`. An unknown declaration fails verification. Older installations keep their original contract. Install this draft only on a compatible host. Existing fields keep their pins.
 
+A resolution-list package may additionally declare `"pimsInterpret":"pims.operations.v1"` in that archive. The installation then exposes `interpretFormat`. Unknown formats or an operations declaration without the merge marker fail verification. An unmarked interpretation remains a single edit, including an array-valued edit.
+
+For the opt-in, each input returns exactly `{"operations":[...]}` with one or more operations. The host replays the ordered batch and validates its value before interpreting the next input. A standalone violation fails without creating a proposal. The existing 64-input request limit is unchanged. The returned submission retains the raw `request.inputs`, flattened `edits` and a zero-based `inputIndices` entry per edit. Import repeats interpretation against the pinned package and checks both the operations and this mapping.
+
+For example, one ordered TagSet addition of z and a yields two edits with source indices `[0,0]`. A Partial with `unresolvedIndices:[1]` identifies only the second **edit**. The source index links it back to the first input. A full Return preserves every input and edit. For a marked submission the response can also include `submission.returnDraft`. This optional suggestion uses the type’s own selected Apply on the original base without intervening edits, verified to reproduce the author’s proposal. It can omit neutral operations from a retry. The host regenerates it separately from the stored receipt. A missing or invalid hint cannot change a decision. Reviewers cannot submit edited offers. An author must explicitly submit any revision.
+
 The [result schema](../host/types/resolutions.schema.json) requires `resolutions` and `selectedId`. Every offer has its own ID, label and kind. The host checks all offers, including unselected ones, against the same head. It derives each candidate by replay, adds the selected kind to the preview and derives `NeedsReview` from an explicit null with a reason. There is no automatic choice in that case, even for one offer.
 
 | Field approval | Eligible selections |
