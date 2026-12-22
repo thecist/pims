@@ -36,7 +36,8 @@ export const schemas = {
   TypeRef: { anyOf: [obj({ id: exact(textType.id), version: exact(textType.version) }), binding] },
   Field: obj({ ...fields, valueSchema: attrs }, Object.keys(fields)),
   Installation: obj({ ...pin.properties, apiVersion: str, name: str, settingsSchema: attrs,
-    mergeFormat: exact('pims.resolutions.v1') },[...Object.keys(pin.properties),'apiVersion','name','settingsSchema']),
+    mergeFormat: exact('pims.resolutions.v1'), interpretFormat: exact('pims.operations.v1') },
+    [...Object.keys(pin.properties),'apiVersion','name','settingsSchema']),
   Proposal: { oneOf: [
     obj({ ...proposal, inputs: { ...array({}), minItems: 1, maxItems: 64 } }),
     obj({ ...proposal, initialize: {} }),
@@ -48,7 +49,11 @@ export const schemas = {
     choiceId: name, reason: { type: 'string', maxLength: 1024 }
   }, ['proposalId','revision','headVersion','action']),
   Cell: obj({ version: natural, state: attrs, history: array(attrs), proposals: array(ref('Receipt')) }),
-  Receipt: obj({ proposalId: id, revision, author: attrs, submission: attrs,
+  Receipt: obj({ proposalId: id, revision, author: attrs,
+    submission: { ...attrs, properties: {
+      inputIndices: { ...array(natural), description: 'Original input index for each expanded edit, in order.' },
+      returnDraft: { ...array({}), description: 'Optional private draft operations validated on the original base. Never automatically sent.' }
+    } },
     decision: { anyOf: [attrs, { type: 'null' }] }, preview: attrs, mine: { type: 'boolean' } },
     ['proposalId','revision','author','submission','decision']),
   View: obj({
@@ -87,7 +92,9 @@ export const schemas = {
         rows: array(obj({ id, values: ref('Values'), histories: array(obj({
           fieldId: id, version: natural, entries: array(obj({version: revision, transition: attrs})),
           proposals: array(obj({ proposalId: id, revision, author: obj({ issuer: str, subject }),
-            submission: obj({ request: ref('Proposal'), kind: str, edits: array({}) }), decision: { anyOf: [attrs, { type: 'null' }] } }))
+            submission: obj({ request: ref('Proposal'), kind: str, edits: array({}),
+              inputIndices: { ...array(natural), minItems:1 } },['request','kind','edits']),
+            decision: { anyOf: [attrs, { type: 'null' }] } }))
         })) })),
         changeCount: natural,
         changes: array(obj({ event: attrs, author: { anyOf: [obj({ issuer: str, subject }), { type:'null' }] } }))

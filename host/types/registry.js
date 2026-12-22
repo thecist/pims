@@ -100,7 +100,11 @@ async function unpack(archive, manifest, contents) {
   if (pkg.pimsMerge !== undefined && pkg.pimsMerge !== 'pims.resolutions.v1') {
     throw new Error('Unsupported type merge format.');
   }
-  return { entry: pkg.exports, modules, count: files.size, mergeFormat: pkg.pimsMerge };
+  if (pkg.pimsInterpret !== undefined && (!pkg.pimsMerge || pkg.pimsInterpret !== 'pims.operations.v1')) {
+    throw new Error('Unsupported type interpret format.');
+  }
+  return { entry: pkg.exports, modules, count: files.size, mergeFormat: pkg.pimsMerge,
+    interpretFormat: pkg.pimsInterpret };
 }
 
 function isObject(value) {
@@ -132,7 +136,7 @@ export async function loadTypes(directory, expected, filename = 'types.lock.json
   for (const pin of pins) {
     const bundle = readBundle(bundlePath(directory, pin));
     const manifest = verifyRelease(pin, bundle);
-    const { entry, modules, count, mergeFormat } = await unpack(bundle['package.tgz'], manifest, contents);
+    const { entry, modules, count, mergeFormat, interpretFormat } = await unpack(bundle['package.tgz'], manifest, contents);
     fileCount += count;
     const invoke = (operation, args) => engine.run(modules, entry, operation, args);
     const schema = invoke('inspect', []);
@@ -142,7 +146,7 @@ export async function loadTypes(directory, expected, filename = 'types.lock.json
     }
     onVerified?.({ pin, manifest, entry, modules });
     packages.push({ ...pin, name: manifest.name, apiVersion: manifest.apiVersion, settingsSchema: schema,
-      ...(mergeFormat ? {mergeFormat} : {}) });
+      ...(mergeFormat ? {mergeFormat} : {}), ...(interpretFormat ? {interpretFormat} : {}) });
     releases.set(releaseKey(pin), { pin, invoke });
   }
   return {

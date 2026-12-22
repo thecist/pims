@@ -84,13 +84,48 @@ export function interpret(types, binding, base, request) {
     return { kind: 'initialize', proposed: present(request.initialize), edits: [] };
   }
   if (!base.present) throw invalid('Supply an explicit initial value before interpreting inputs.');
+  const expanded = installation(types,binding.pin)?.interpretFormat === 'pims.operations.v1';
+  const edits = [], inputIndices = [];
   let value = base.value;
-  const edits = request.inputs.map(input => {
-    const edit = run(types, binding, 'interpret', value, input, binding.settings);
-    value = replay(types, binding, value, [edit]);
-    return edit;
-  });
-  return { kind: 'edit', proposed: present(value), edits };
+  for (const [index,input] of request.inputs.entries()) {
+    const result = run(types, binding, 'interpret', value, input, binding.settings);
+    if (expanded && (!object(result) || !only(result,['operations']) ||
+        !Array.isArray(result.operations) || !result.operations.length)) {
+      throw invalid('Expected a nonempty list of interpreted operations.');
+    }
+    const operations = expanded ? result.operations : [result];
+    value = replay(types, binding, value, operations);
+    for (const operation of operations) {
+      edits.push(operation);
+      if (expanded) inputIndices.push(index);
+    }
+  }
+  return { kind: 'edit', proposed: present(value), edits, ...(expanded ? {inputIndices} : {}) };
+}
+
+// Store only the inputs, interpreted edits and their origins. Reconstruct
+// snapshots from the immutable version whenever a receipt is displayed.
+export function storedSubmission({request,kind,edits,inputIndices}) {
+  return {request,kind,edits,...(inputIndices === undefined ? {} : {inputIndices})};
+}
+
+// A full Return preserves every operation. Separately, a marked package can
+// describe a clean draft against the author's original base. Only its own
+// selected, verified Apply can supply that draft. Never execute it here.
+export function returnedSubmission(types,binding,submission) {
+  const {base,edits,proposed,inputIndices} = submission;
+  if (!inputIndices) return submission;
+  try {
+    const result = run(types,binding,'merge',base.value,[],edits,binding.settings);
+    const plan = resolutionList(result,edits.length,list => present(replay(types,binding,base.value,list)));
+    const clean = plan.resolutions.find(r => r.id === plan.selectedId);
+    if (clean?.kind === 'Apply' && equal(clean.candidate,proposed)) {
+      return {...submission,returnDraft:clean.effectiveEdits};
+    }
+  } catch {
+    // An unavailable suggestion must not prevent reading or returning work.
+  }
+  return submission;
 }
 
 // Validate and replay every offer before exposing any of them. The host adds
@@ -185,7 +220,7 @@ export function materialize(types, binding, history, submission) {
   else if (kind === 'initialize') proposed = present(request.initialize);
   else if (kind === 'edit' && base.present) proposed = present(replay(types,binding,base.value,edits));
   else throw invalid('Invalid original proposal.');
-  return {request,kind,edits,base,proposed};
+  return {...storedSubmission(submission),base,proposed};
 }
 
 // A conflict can use only an offered choice, the current head, or the exact
