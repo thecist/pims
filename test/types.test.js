@@ -17,6 +17,48 @@ import { encode, sha256 } from '../host/types/trust.js';
 const dialect = 'https://json-schema.org/draft/2020-12/schema';
 const emptySettings = {$schema:dialect,type:'object',properties:{},additionalProperties:false};
 
+test('HISTORY-01 REVIEW-11 a presence change cannot authorize an archived custom target on a list type',async()=>{
+  const {importHistory}=await import('../host/portable.js');
+  const pin={id:'fixture'},binding={pin,settings:{},approval:'automatic'};
+  const pkg={...pin,apiVersion:'2.0.0',settingsSchema:emptySettings};
+  const types={receipt:{packages:[pkg]},run(_pin,op,a,b){
+    if(op==='describe')return {$schema:dialect,type:'integer'};
+    if(op==='validate')return Number.isInteger(a);
+    if(op==='interpret'||op==='apply')return b;
+    throw Error(op);
+  }};
+  const author={issuer:'fixture',subject:'author'};
+  const fieldId=crypto.randomUUID(),rowId=crypto.randomUUID();
+  const proposals=[],changes=[],entries=[{version:1,transition:{
+    kind:'initialize',state:present(30),effectiveEdits:[],author}}];
+  function commit(kind,state,request,edits,effectiveEdits=[]) {
+    const proposalId=crypto.randomUUID(),revision=1,headVersion=entries.length,version=headVersion+1;
+    const ref={proposalId,revision};
+    const choice=kind==='edit'?{...ref,headVersion,action:'replace',target:99}:{action:'automatic'};
+    proposals.push({...ref,author,submission:{kind,edits,request:{...ref,...request}},
+      decision:{actor:author,headVersion,version,request:choice,outcome:'applied'}});
+    entries.push({version,transition:{kind,state,effectiveEdits,author,...ref}});
+    changes.push({event:{kind:'submitted',rowId,fieldId,...ref},author},
+      {event:{kind:'cell',rowId,fieldId,version},author:null},
+      {event:{kind:'applied',rowId,fieldId,...ref},author});
+  }
+  commit('clear',{present:false},{baseVersion:1,clear:true},[]);
+  commit('initialize',present(45),{baseVersion:2,initialize:45},[]);
+  commit('edit',present(99),{baseVersion:1,inputs:[40]},[40],[99]);
+  const table={fields:[{id:fieldId,typeRef:binding}],changes,changeCount:changes.length,
+    rows:[{id:rowId,values:{[fieldId]:99},histories:[{fieldId,entries,proposals,version:4}]}]};
+  const writes=[];
+  const restore=()=>importHistory({query(...args){writes.push(args);}},types,structuredClone(table));
+  await restore(); // This action did exist before packages could offer resolution lists.
+  assert.ok(writes.length);
+  writes.length=0;
+  for(const format of ['pims.resolutions.v1','pims.resolutions.v2']){
+    pkg.mergeFormat=format;
+    await assert.rejects(restore,/inconsistent cell history/);
+    assert.deepEqual(writes,[]);
+  }
+});
+
 test('TYPE-07 an explicit merge marker opts into base freshness',async t=>{
   const dir=workingDirectory(t);
   const pimsMerge='pims.resolutions.v2';

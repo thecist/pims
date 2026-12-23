@@ -3,7 +3,7 @@ import { invalid } from './errors.js';
 import { expand, rowState, saveVersion } from './history.js';
 import { tableIds } from './ids.js';
 import { empty, interpret, reconcile, replay, legacyConflict, resolution, resolutionReceipt, storedSubmission,
-  validate, validText } from './types/fields.js';
+  usesResolutionList, validate, validText } from './types/fields.js';
 
 export const manifestFormat = 'pims.workspace.v3';
 
@@ -164,7 +164,9 @@ function checkReceipt(types, binding, history, receipt, previous) {
   // A retired decision can be preserved as history only. No write handler
   // accepts this action. Verify its recorded edits instead of generating new ones.
   if (choice.action === 'replace') {
-    check(outcome === 'applied' && !preview.resolutions && preview.kind === 'NeedsReview' &&
+    // This action predates list packages. A presence change also lacks a
+    // resolution list, so the preview alone cannot identify old packages.
+    check(outcome === 'applied' && !usesResolutionList(types,binding) && preview.kind === 'NeedsReview' &&
       decision.unresolvedIndices === undefined && head.present && kind === 'edit' &&
       equal(change.state.value,choice.target));
     return;
