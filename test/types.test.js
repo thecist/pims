@@ -148,6 +148,22 @@ test('REVIEW-08/09 TYPE-04 only the explicit offer is eligible and all alternati
   const lone = evaluate({selectedId:null,resolutions:[apply],reason:'Choose'});
   assert.equal(lone.kind,'NeedsReview');
   assert.equal(canAutoApprove('automatic',lone),false);
+  // REVIEW-12. Both draft markers retain a true remainder even if no value changes.
+  const before = structuredClone({submission,history});
+  for (const format of ['pims.resolutions.v1','pims.resolutions.v2']) {
+    const held={...partial,effectiveEdits:[]};
+    const preview=evaluate({...plan,resolutions:[back,held]},format);
+    assert.equal(preview.kind,'Partial');
+    assert.deepEqual(preview.resolutions[1].candidate,history[0].state);
+    assert.equal(canAutoApprove('automatic',preview),false);
+    assert.equal(canAutoApprove('allowPartial',preview),true);
+    assert.throws(()=>resolution(null,binding,null,submission,preview,{action:'automatic'}));
+    for(const bad of [{reason:' '},{effectiveEdits:undefined},{effectiveEdits:false},
+       ...[[],[0,1],[1,0],[1,1],[2],[-1]].map(unresolvedIndices=>({unresolvedIndices}))]){
+      assert.throws(()=>evaluate({...plan,selectedId:back.id,resolutions:[back,{...held,...bad}]},format));
+    }
+  }
+  assert.deepEqual({submission,history},before);
   // REVIEW-11. A null selection does not unlock any other decision paths.
   for (const format of ['pims.resolutions.v1','pims.resolutions.v2']) {
     for (const selectedId of [null,'back']) {
@@ -508,6 +524,8 @@ test('TYPE-04 REVIEW-03 merge outcomes and choices have closed shapes before rep
       throw Error(op);
     }
   },binding,submission,history);
+  // The original unmarked format still requires an effective edit in a Partial.
+  assert.throws(()=>evaluate({...outcomes[1],effectiveEdits:[]}));
   for (const result of outcomes) {
     assert.equal(evaluate(result).kind, result.kind);
     assert.throws(() => evaluate({...result,extra:1}), /reconciliation/);
