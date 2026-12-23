@@ -1,7 +1,7 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { conflict, forbidden, hidden, invalid } from './errors.js';
 import { empty, present, interpret, reconcile, resolution, materialize,
-  canAutoApprove, resolutionReceipt, storedSubmission, returnedSubmission } from './types/fields.js';
+  usesResolutionList, canAutoApprove, resolutionReceipt, storedSubmission, returnedSubmission } from './types/fields.js';
 import { references, receiptIds, cellValues } from './ids.js';
 import { atVersion, expand, rowState, saveVersion } from './history.js';
 
@@ -159,6 +159,11 @@ export function cellRequest(store, types, session, ids, operation, request) {
     }
     if (latest !== exact || exact.decision || request.headVersion !== version) {
       throw conflict('Revision or head changed. Read the latest preview.');
+    }
+    // A list Return is a resolution with its own ID, reason and receipt.
+    // Presence changes and legacy submissions still use host-managed return.
+    if (request.action === 'return' && usesResolutionList(types,binding) && preview(exact).resolutions) {
+      throw invalid('Choose an offered resolution.');
     }
     if (['approve','choose','keep','acceptProposed'].includes(request.action)) {
       const author = await store.table(db, exact.author, tableId);

@@ -46,7 +46,8 @@ export const schemas = {
   ] },
   Decision: obj({
     proposalId: id, revision, headVersion: natural,
-    action: { type: 'string', enum: ['approve', 'choose', 'keep', 'acceptProposed', 'return', 'reject', 'withdraw'] },
+    action: { type: 'string', enum: ['approve', 'choose', 'keep', 'acceptProposed', 'return', 'reject', 'withdraw'],
+      description: 'For a resolution list, choose an offered choiceId or approve its non-null selection. A Return also requires an offer. Reject and withdraw close work without applying it. The keep, acceptProposed and direct return actions are unavailable for lists.' },
     choiceId: name, reason: { type: 'string', maxLength: 1024 }
   }, ['proposalId','revision','headVersion','action']),
   Cell: obj({ version: natural, state: attrs, history: array(attrs), proposals: array(ref('Receipt')) }),
@@ -55,7 +56,11 @@ export const schemas = {
       inputIndices: { ...array(natural), description: 'Original input index for each expanded edit, in order.' },
       returnDraft: { ...array({}), description: 'Optional private draft operations validated on the original base. Never automatically sent.' }
     } },
-    decision: { anyOf: [attrs, { type: 'null' }] }, preview: attrs, mine: { type: 'boolean' } },
+    decision: { anyOf: [attrs, { type: 'null' }] },
+    preview: { ...attrs, properties: {
+      requiresFreshBase: { type: 'boolean', description: 'A presence change prevents merging. Return the revision to its author for a fresh base.' }
+    } },
+    mine: { type: 'boolean' } },
     ['proposalId','revision','author','submission','decision']),
   View: obj({
     id,

@@ -364,7 +364,8 @@
               "return",
               "reject",
               "withdraw"
-            ]
+            ],
+            "description": "For a resolution list, choose an offered choiceId or approve its non-null selection. A Return also requires an offer. Reject and withdraw close work without applying it. The keep, acceptProposed and direct return actions are unavailable for lists."
           },
           "choiceId": {
             "type": "string",
@@ -468,7 +469,13 @@
           },
           "preview": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {
+              "requiresFreshBase": {
+                "type": "boolean",
+                "description": "A presence change prevents merging. Return the revision to its author for a fresh base."
+              }
+            }
           },
           "mine": {
             "type": "boolean"

@@ -2,7 +2,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { invalid } from './errors.js';
 import { expand, rowState, saveVersion } from './history.js';
 import { tableIds } from './ids.js';
-import { empty, interpret, reconcile, replay, resolution, resolutionReceipt, storedSubmission,
+import { empty, interpret, reconcile, replay, legacyConflict, resolution, resolutionReceipt, storedSubmission,
   validate, validText } from './types/fields.js';
 
 export const manifestFormat = 'pims.workspace.v3';
@@ -169,7 +169,12 @@ function checkReceipt(types, binding, history, receipt, previous) {
       equal(change.state.value,choice.target));
     return;
   }
-  const selected = resolution(types,binding,head,full,preview,choice);
+  // The original list draft allowed keep and acceptProposed on unselected
+  // conflicts. Verify those closed decisions against the historical head.
+  // A new or pending proposal can only use the current resolver.
+  const selected = (preview.resolutions || preview.requiresFreshBase) && ['keep','acceptProposed'].includes(choice.action)
+    ? legacyConflict(types,binding,head,full,preview,choice.action)
+    : resolution(types,binding,head,full,preview,choice);
   const expected = resolutionReceipt(preview,selected);
   check(outcome === expected.outcome && equal(decision.unresolvedIndices,expected.unresolvedIndices) &&
     decision.resolutionId === expected.resolutionId);
