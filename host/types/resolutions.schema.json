@@ -59,8 +59,7 @@
               "const": "Partial"
             },
             "effectiveEdits": {
-              "type": "array",
-              "minItems": 1
+              "type": "array"
             },
             "unresolvedIndices": {
               "type": "array",
