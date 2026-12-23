@@ -17,6 +17,42 @@ import { encode, sha256 } from '../host/types/trust.js';
 const dialect = 'https://json-schema.org/draft/2020-12/schema';
 const emptySettings = {$schema:dialect,type:'object',properties:{},additionalProperties:false};
 
+test('TYPE-07 an explicit merge marker opts into base freshness',async t=>{
+  const dir=workingDirectory(t);
+  const pimsMerge='pims.resolutions.v2';
+  const installed=await mount(dir,[await release(dir,{metadata:{pimsMerge}})]);
+  assert.equal(installed.packages[0].mergeFormat,pimsMerge);
+  const bad=workingDirectory(t);
+  await assert.rejects(mount(bad,[await release(bad,{metadata:{pimsMerge:'pims.resolutions.v3'}})]),/merge format/);
+});
+
+test('TYPE-03/07 DURATION-03 a zero-edit commit still advances the base, without exposing author or policy',()=>{
+  const pin={id:'fixture'},binding={pin,settings:{},approval:'manual'};
+  const pkg={...pin,apiVersion:'2.0.0',settingsSchema:emptySettings,mergeFormat:'pims.resolutions.v2'};
+  const seen=[];
+  const types={receipt:{packages:[pkg]},run(_pin,op,...args){
+    if(op==='describe')return {$schema:dialect,type:'integer'};
+    if(op==='apply')return args[0]+args[1];
+    if(op==='validate')return true;
+    if(op==='merge'){
+      seen.push(args);
+      return {selectedId:'ok',resolutions:[{kind:'Apply',id:'ok',label:'OK',effectiveEdits:[1]}]};
+    }
+    throw Error(op);
+  }};
+  const history=[{kind:'initialize',state:present(10)}];
+  const run=baseVersion=>reconcile(types,binding,{request:{baseVersion},kind:'edit',edits:[1],
+    base:present(10),proposed:present(11)},history);
+  run(1);
+  history.push({kind:'edit',state:present(10),effectiveEdits:[],author:'private'});
+  run(1);run(2);
+  pkg.mergeFormat='pims.resolutions.v1';
+  run(1);
+  const prior=[10,[],[1],{}];
+  assert.deepEqual(seen,[[...prior,{baseIsCurrent:true}],[...prior,{baseIsCurrent:false}],
+    [...prior,{baseIsCurrent:true}],prior]);
+});
+
 test('TYPE-06 only a marked archive expands inputs, with exact order and no empty or open batches', async t => {
   const pimsMerge = 'pims.resolutions.v1', pimsInterpret = 'pims.operations.v1';
   for (const metadata of [{pimsInterpret},{pimsMerge,pimsInterpret:'other'}]) {

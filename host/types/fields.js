@@ -109,6 +109,14 @@ export function storedSubmission({request,kind,edits,inputIndices}) {
   return {request,kind,edits,...(inputIndices === undefined ? {} : {inputIndices})};
 }
 
+// Only an opted-in package receives freshness. History may have moved
+// forward without any effective edits. Never infer freshness from the log.
+function merge(types,binding,base,committed,edits,baseIsCurrent) {
+  const format=installation(types,binding.pin)?.mergeFormat;
+  const context=format==='pims.resolutions.v2' ? [{baseIsCurrent}] : [];
+  return run(types,binding,'merge',base,committed,edits,binding.settings,...context);
+}
+
 // A full Return preserves every operation. Separately, a marked package can
 // describe a clean draft against the author's original base. Only its own
 // selected, verified Apply can supply that draft. Never execute it here.
@@ -116,7 +124,7 @@ export function returnedSubmission(types,binding,submission) {
   const {base,edits,proposed,inputIndices} = submission;
   if (!inputIndices) return submission;
   try {
-    const result = run(types,binding,'merge',base.value,[],edits,binding.settings);
+    const result = merge(types,binding,base.value,[],edits,true);
     const plan = resolutionList(result,edits.length,list => present(replay(types,binding,base.value,list)));
     const clean = plan.resolutions.find(r => r.id === plan.selectedId);
     if (clean?.kind === 'Apply' && equal(clean.candidate,proposed)) {
@@ -174,11 +182,11 @@ export function reconcile(types, binding, submission, history) {
       !equal(replay(types, binding, base.value, edits), proposed.value)) {
     throw conflict('The recorded edits no longer reproduce the cell history.');
   }
-  const result = run(types, binding, 'merge', base.value, committed, edits, binding.settings);
+  const result = merge(types,binding,base.value,committed,edits,since.length===0);
   const malformed = () => { throw invalid('Invalid reconciliation result.'); };
   if (!object(result)) malformed();
   const candidate = list => present(replay(types, binding, head.value, list));
-  if (installation(types,binding.pin)?.mergeFormat === 'pims.resolutions.v1') {
+  if (['pims.resolutions.v1','pims.resolutions.v2'].includes(installation(types,binding.pin)?.mergeFormat)) {
     return resolutionList(result,edits.length,candidate);
   }
   // Preserve the signed API 2.0.0 releases and their historical previews.
