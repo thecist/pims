@@ -97,7 +97,7 @@ async function unpack(archive, manifest, contents) {
     modules.set(path, file.source);
   }
   if (!modules.has(pkg.exports.slice(2))) throw new Error('Missing type entry point.');
-  if (pkg.pimsMerge !== undefined && pkg.pimsMerge !== 'pims.resolutions.v1') {
+  if (pkg.pimsMerge !== undefined && !['pims.resolutions.v1','pims.resolutions.v2'].includes(pkg.pimsMerge)) {
     throw new Error('Unsupported type merge format.');
   }
   if (pkg.pimsInterpret !== undefined && (!pkg.pimsMerge || pkg.pimsInterpret !== 'pims.operations.v1')) {

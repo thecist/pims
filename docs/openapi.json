@@ -220,7 +220,8 @@
           "mergeFormat": {
             "type": "string",
             "enum": [
-              "pims.resolutions.v1"
+              "pims.resolutions.v1",
+              "pims.resolutions.v2"
             ]
           },
           "interpretFormat": {

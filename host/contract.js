@@ -36,7 +36,8 @@ export const schemas = {
   TypeRef: { anyOf: [obj({ id: exact(textType.id), version: exact(textType.version) }), binding] },
   Field: obj({ ...fields, valueSchema: attrs }, Object.keys(fields)),
   Installation: obj({ ...pin.properties, apiVersion: str, name: str, settingsSchema: attrs,
-    mergeFormat: exact('pims.resolutions.v1'), interpretFormat: exact('pims.operations.v1') },
+    mergeFormat: { type:'string',enum:['pims.resolutions.v1','pims.resolutions.v2'] },
+    interpretFormat: exact('pims.operations.v1') },
     [...Object.keys(pin.properties),'apiVersion','name','settingsSchema']),
   Proposal: { oneOf: [
     obj({ ...proposal, inputs: { ...array({}), minItems: 1, maxItems: 64 } }),
