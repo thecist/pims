@@ -168,13 +168,20 @@ export function canAutoApprove(policy, preview) {
   return Array.isArray(policy?.automatic) && policy.automatic.includes(selected.kind);
 }
 
+export function usesResolutionList(types, binding) {
+  return ['pims.resolutions.v1','pims.resolutions.v2'].includes(installation(types,binding.pin)?.mergeFormat);
+}
+
 export function reconcile(types, binding, submission, history) {
   const { base, request, edits, proposed, kind } = submission;
   const since = history.slice(request.baseVersion);
   const head = history.at(-1)?.state ?? empty;
   if (!equal(base, history[request.baseVersion - 1]?.state ?? empty)) throw conflict('Base changed.');
   if (kind !== 'edit' || since.some(x => x.kind !== 'edit')) {
-    if (since.length) return { kind: 'NeedsReview', reason: 'Cell presence changed. Return for a fresh base.' };
+    if (since.length) return {
+      kind: 'NeedsReview', reason: 'Cell presence changed. Return for a fresh base.',
+      ...(usesResolutionList(types,binding) ? {requiresFreshBase:true} : {})
+    };
     return { kind: 'Apply', effectiveEdits: [], candidate: proposed };
   }
   const committed = since.flatMap(x => x.effectiveEdits);
@@ -186,7 +193,7 @@ export function reconcile(types, binding, submission, history) {
   const malformed = () => { throw invalid('Invalid reconciliation result.'); };
   if (!object(result)) malformed();
   const candidate = list => present(replay(types, binding, head.value, list));
-  if (['pims.resolutions.v1','pims.resolutions.v2'].includes(installation(types,binding.pin)?.mergeFormat)) {
+  if (usesResolutionList(types,binding)) {
     return resolutionList(result,edits.length,candidate);
   }
   // Preserve the signed API 2.0.0 releases and their historical previews.
@@ -231,25 +238,37 @@ export function materialize(types, binding, history, submission) {
   return {...storedSubmission(submission),base,proposed};
 }
 
-// A conflict can use only an offered choice, the current head, or the exact
-// submitted value. No caller-provided value is accepted here.
+// Legacy previews have no list. Old receipts also need this exact calculation
+// on import, including the checks on presence, intent and replay.
+export function legacyConflict(types, binding, head, submission, preview, action) {
+  if (!['keep','acceptProposed'].includes(action) || preview.kind !== 'NeedsReview' ||
+      submission.kind !== 'edit' || !head.present) {
+    throw invalid('This conflict requires a fresh submission.');
+  }
+  if (action === 'keep') return { candidate: head, effectiveEdits: [] };
+  const target = submission.proposed.value;
+  const edits = [run(types, binding, 'diff', head.value, target)];
+  if (!equal(replay(types,binding,head.value,edits),target)) throw invalid('Proposal replay failed.');
+  return { candidate: submission.proposed, effectiveEdits: edits };
+}
+
 export function resolution(types, binding, head, submission, preview, request) {
+  // A null selection changes who must choose, never which outcomes exist.
+  if ((preview.resolutions || preview.requiresFreshBase) &&
+      !['choose','approve','automatic'].includes(request.action)) {
+    throw invalid('Choose an offered resolution.');
+  }
   if (request.action === 'choose') {
     const choice = (preview.resolutions ?? preview.choices)?.find(c => c.id === request.choiceId);
     if (!choice) throw invalid('Choose an offered resolution.');
     return choice;
   }
   if (['keep','acceptProposed'].includes(request.action)) {
-    if (preview.kind !== 'NeedsReview' || submission.kind !== 'edit' || !head.present) {
-      throw invalid('This conflict requires a fresh submission.');
-    }
-    if (request.action === 'keep') return { candidate: head, effectiveEdits: [] };
-    const target = submission.proposed.value;
-    const edits = [run(types, binding, 'diff', head.value, target)];
-    if (!equal(replay(types,binding,head.value,edits),target)) throw invalid('Proposal replay failed.');
-    return { candidate: submission.proposed, effectiveEdits: edits };
+    return legacyConflict(types,binding,head,submission,preview,request.action);
   }
   if (!['approve','automatic'].includes(request.action) || preview.kind === 'NeedsReview') {
+    if (preview.resolutions) throw conflict('Choose an offered resolution explicitly.');
+    if (preview.requiresFreshBase) throw conflict('Return this proposal for a fresh revision.');
     throw conflict('Select an explicit resolution or return the proposal.');
   }
   if (request.action === 'automatic' && !canAutoApprove(binding.approval,preview)) {

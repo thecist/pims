@@ -148,6 +148,20 @@ test('REVIEW-08/09 TYPE-04 only the explicit offer is eligible and all alternati
   const lone = evaluate({selectedId:null,resolutions:[apply],reason:'Choose'});
   assert.equal(lone.kind,'NeedsReview');
   assert.equal(canAutoApprove('automatic',lone),false);
+  // REVIEW-11. A null selection does not unlock any other decision paths.
+  for (const format of ['pims.resolutions.v1','pims.resolutions.v2']) {
+    for (const selectedId of [null,'back']) {
+      const single=evaluate({selectedId,resolutions:[back],reason:'Refresh'},format);
+      const decide=request=>resolution(null,binding,history[0].state,submission,single,request);
+      for (const action of ['keep','acceptProposed','return']) {
+        assert.throws(()=>decide({action}),err=>err.status===400 && /offered/.test(err.message));
+      }
+      assert.throws(()=>decide({action:'choose',choiceId:'apply'}));
+      assert.equal(decide({action:'choose',choiceId:'back'}).id,'back');
+      if (selectedId===null) assert.throws(()=>decide({action:'approve'}),/offered resolution explicitly/);
+      else assert.equal(decide({action:'approve'}).id,'back');
+    }
+  }
   for (const bad of [null,{kind:'Apply',effectiveEdits:[]},{resolutions:options},
     {...plan,selectedId:null},{...plan,selectedId:'other'},{...plan,resolutions:[]},
     {...plan,resolutions:[...options,back]}, {...plan,resolutions:Array(33).fill(back)},
@@ -157,6 +171,34 @@ test('REVIEW-08/09 TYPE-04 only the explicit offer is eligible and all alternati
     ].map(x=>({...plan,resolutions:[partial,x]}))
   ]) assert.throws(()=>evaluate(bad));
   assert.throws(()=>evaluate(plan,null));
+});
+
+test('REVIEW-11 TYPE-08 a third-party setting cannot imply a selection or force an Apply',async()=>{
+  const {canAutoApprove,resolution}=await import('../host/types/fields.js');
+  const pin={id:'independent'};
+  const binding={pin,approval:{automatic:['Apply','Partial','Return']},settings:{autoResolveConflicts:true}};
+  const submission={kind:'edit',request:{baseVersion:1},base:present(1),edits:[1],proposed:present(2)};
+  const settingsSchema={...emptySettings,properties:{autoResolveConflicts:{type:'boolean'}}};
+  const offers=[{id:'all',kind:'Apply',label:'Use it',effectiveEdits:[1]},
+    {id:'revise',kind:'Return',label:'Revise',reason:'Ask the author'}];
+  for (const selectedId of [null,'revise']) {
+    const types={
+      receipt:{packages:[{...pin,apiVersion:'2.0.0',mergeFormat:'pims.resolutions.v1',settingsSchema}]},
+      run(_pin,op,a,b) {
+        if(op==='describe')return {$schema:dialect,type:'integer'};
+        if(op==='validate')return Number.isInteger(a);
+        if(op==='apply')return a+b;
+        if(op==='merge')return {selectedId,resolutions:offers,reason:'Independent policy'};
+        throw Error(op);
+      }
+    };
+    const preview=reconcile(types,binding,submission,[{kind:'initialize',state:submission.base}]);
+    assert.equal(preview.selectedId,selectedId);
+    assert.equal(canAutoApprove(binding.approval,preview),selectedId!==null);
+    const decide=action=>resolution(types,binding,submission.base,submission,preview,{action});
+    if(selectedId===null)assert.throws(()=>decide('automatic'));
+    else assert.equal(decide('automatic').id,'revise');
+  }
 });
 
 function workingDirectory(t) {
