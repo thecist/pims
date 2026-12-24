@@ -29,7 +29,7 @@ test('HISTORY-01 REVIEW-11 a presence change cannot authorize an archived custom
   }};
   const author={issuer:'fixture',subject:'author'};
   const fieldId=crypto.randomUUID(),rowId=crypto.randomUUID();
-  const proposals=[],changes=[{event:{kind:'row',rowId},author:null}],entries=[{version:1,transition:{
+  const proposals=[],changes=[],entries=[{version:1,transition:{
     kind:'initialize',state:present(30),effectiveEdits:[],author}}];
   function commit(kind,state,request,edits,effectiveEdits=[]) {
     const proposalId=crypto.randomUUID(),revision=1,headVersion=entries.length,version=headVersion+1;

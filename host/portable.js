@@ -61,7 +61,6 @@ function checkProposalEvents(table) {
   check(table.changes.length === table.changeCount);
   const pending = new Map();
   const heads = new Map();
-  const missingRows = new Set(table.rows.map(row => row.id));
   for (const row of table.rows) {
     for (const cell of row.histories) {
       if (!cell.proposals.length) continue;
@@ -84,7 +83,6 @@ function checkProposalEvents(table) {
       if (kind === 'cell') committed = event;
       else if (kind === 'row' || kind === 'deleted') {
         check(typeof rowId === 'string' && equal(event,{kind,rowId}));
-        if (kind === 'row') missingRows.delete(rowId);
       } else if (kind === 'field') check(typeof fieldId === 'string' && equal(event,{kind,fieldId}));
       else check(equal(event,{kind:'permissions'}));
       continue;
@@ -113,7 +111,6 @@ function checkProposalEvents(table) {
     pending.delete(id);
   }
   check(!committed && pending.size === 0);
-  check(missingRows.size === 0);
 }
 
 function checkReceipt(types, binding, history, receipt, previous) {

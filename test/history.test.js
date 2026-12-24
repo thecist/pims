@@ -56,9 +56,10 @@ test('HISTORY-01 HISTORY-02 checkpoint replay survives restart and full transfer
     for (const damage of [
       table=>{table.changes=[];},
       table=>{table.changes.shift();},
+      table=>{table.changes=table.changes.filter(c=>c.event.kind!=='row');},
       table=>{table.changes=[];table.changeCount=0;},
       table=>{
-        table.changes=table.changes.filter(c=>c.event.kind!=='row');
+        table.changes=table.changes.filter(c=>c.event.kind!=='cell');
         table.changeCount=table.changes.length;
       }
     ]) {
@@ -126,4 +127,26 @@ test('ACCESS-01 upgrade restricts earlier elevated grants and preserves bound ce
     action:'approve',proposalId:randomUUID(),revision:1,headVersion:1},403);
   await assert.rejects(store.pool.query('DELETE FROM pims_rows WHERE id=$1',[row.id]),{code:'23503'});
   assert.deepEqual(await request(app,'GET',path,token),saved);
+});
+
+test('HISTORY-01 PORT-01 preserve initialized cells when the recorded stream begins later', async t => {
+  const {types} = readings();
+  const workspace = randomUUID();
+  const {app,store} = await (await isolatedStore(t))(workspace,'owner',types);
+  const owner = await session(app,'owner');
+  const table = await request(app,'POST','/v1/tables',owner,{name:'Readings'},201);
+  const field = await addReadingField(app,owner,table.id,'Samples');
+  const path = '/v1/tables/'+table.id+'/rows';
+  const row = await request(app,'POST',path,owner,{values:{[field.id]:[7]}},201);
+  // An earlier API 2 import initialized v1 without generating public row events.
+  await store.pool.query('DELETE FROM pims_changes WHERE table_id=$1',[table.id]);
+  await setReading(app,owner,path+'/'+row.id+'/cells/'+field.id,1,8);
+  const exported = await request(app,'GET','/v1/workspace/export',owner);
+  const transferred = exported.tables[0];
+  assert.equal(transferred.rows[0].histories[0].version,2);
+  assert.deepEqual(transferred.changes.map(c=>c.event.kind),['submitted','cell','applied']);
+  const target = await (await isolatedStore(t))(workspace,'next',types);
+  const next = await session(target.app,'next');
+  await request(target.app,'POST','/v1/workspace/import',next,exported,201);
+  assert.deepEqual(await request(target.app,'GET','/v1/workspace/export',next),exported);
 });
