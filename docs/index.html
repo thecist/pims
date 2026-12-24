@@ -197,9 +197,17 @@ if (inventory) {
           <code>/rows/&lt;row ID&gt;/cells/&lt;field ID&gt;/proposals</code>.
         </li>
         <li>
-          PUT <code>{"subject":"&lt;recipient subject&gt;"}</code> to <code>/grants</code>. The recipient
-          signs in with that subject at the configured issuer. DELETE
-          <code>/grants/&lt;grant ID&gt;</code> to revoke access on the next request.
+          To grant a direct read, POST
+          <code>{"action":"grant","grants":[{"subject":"&lt;subject&gt;","permission":"read","expiresAt":null}],"useBefore":null}</code>
+          to <code>/sharing-requests</code>. For revocation, get the IDs from <code>/grants</code>
+          and POST <code>{"action":"revoke","grantIds":["&lt;grant ID&gt;"],"useBefore":null}</code>
+          to the same request endpoint. Null means session end for approval and no scheduled end for access.
+        </li>
+        <li>
+          Open the returned <code>approvalUrl</code> on the independent approval site. Keep the
+          original session. GET <code>/sharing-requests/&lt;ID&gt;</code> to check its status.
+          Only after <code>approved</code>, POST <code>{}</code> to <code>/sharing-requests/&lt;ID&gt;/apply</code>.
+          The entire set changes together. The recipient’s next read uses the new permissions.
         </li>
       </ol>
       <p>

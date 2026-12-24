@@ -31,7 +31,7 @@ The installer checks the signature, pin, settings schema and operation names. Th
 
 Use [Cognito managed login](cognito.md) for the interactive walkthrough. Grant access using verified subject IDs. Usernames are display labels.
 
-1. Stop older writers to the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap moves the store to format 3. It restricts earlier elevated grants to read and preserves cell versions and field bindings. Do not point older writers at this store.
+1. Stop older hosts using the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap moves the store to format 4. It restricts earlier elevated grants to read and preserves cell versions and field bindings. Older hosts cannot enforce [sharing approval or grant expiry](sharing.md).
 2. Install the desired signed packages with their independent pins and configure the fingerprint as described in the [host guide](../host/README.md#install-and-recover-data-types). The development tests use temporary signing identities. Include all packages needed by existing fields.
 3. Start the host. Startup checks every API 2 binding in the configured workspace against the installation. A missing pin or rejected configuration prevents startup.
 

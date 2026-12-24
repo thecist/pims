@@ -12,6 +12,8 @@ Start with the [host guide](host/README.md) or [follow a write through the API](
 
 ## Sign in with Cognito
 
+Sharing uses a [separate approval link](docs/sharing.md). Configure the external page and its verification key before granting or revoking access. The ordinary login and existing read grants continue to work without that configuration. Stop older hosts before upgrading storage to format 4.
+
 The [Cognito setup guide](docs/cognito.md) runs the local API with a real external issuer, a separate PostgreSQL volume and a separately configured table renderer. Cognito handles the credentials. PIMS verifies the ID token and issues a scoped session. Use this path for the interactive table demo, including [typed cells and proposal review](docs/typed-cells.md). Use the pool's verified subject IDs for grants.
 
 ## Isolated compatibility tests
@@ -97,7 +99,7 @@ Moving to another compatible host takes four steps.
 3. As that destination owner, POST the manifest to `/v1/workspace/import` with `tables:write`. The import runs in one transaction. A conflict or invalid field reference rolls it back.
 4. Grant destination recipients access explicitly. Past author and reviewer identities are attribution only. The manifest excludes ownership, sessions, credentials and grants. An existing store retains its authoritative grants when a host is replaced.
 
-The `pims.workspace.v3` manifest carries complete cell histories, proposal revisions, decisions and ordered events. It requires matching installed pins. Back up the store and exact installation before upgrading. Run bootstrap with older writers stopped. Storage format 3 limits existing grants to read. Snapshot-only imports fail. The JSON import limit defaults to 8 MiB. A destination operator can set `manifestMaxBytes` in its host config for larger exports that fit in memory. The week-one renderer loads a table’s rows together.
+The `pims.workspace.v3` manifest carries complete cell histories, proposal revisions, decisions and ordered events. It requires matching installed pins. Back up the store and exact installation before upgrading. Run bootstrap with older hosts stopped. Storage format 4 preserves verified field histories and existing read grants and adds grant expiry and session-bound sharing requests. Snapshot-only imports fail. The JSON import limit defaults to 8 MiB. A destination operator can set `manifestMaxBytes` in its host config for larger exports that fit in memory. The week-one renderer loads a table’s rows together.
 
 ## Run a host on AWS with external PostgreSQL
 
