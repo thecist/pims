@@ -3,9 +3,8 @@ import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { conflict, forbidden, hidden, invalid, unauthenticated } from './errors.js';
 import { defaultView } from './model.js';
-import { describeType, validateRow } from './types/fields.js';
+import { describeBinding, validateRow } from './types/fields.js';
 import { initializeRow, record } from './cells.js';
-import { recordText, rowState } from './history.js';
 import { uuid, cellValues, tableIds } from './ids.js';
 import { exportHistory, importHistory, manifestFormat } from './portable.js';
 
@@ -126,9 +125,9 @@ export class PostgresStore {
     if (!result.rowCount) throw new Error('Bootstrap the configured workspace first.');
     const bindings = await this.pool.query(
       `SELECT DISTINCT f.type_ref FROM pims_fields f JOIN pims_tables t ON t.id=f.table_id
-       WHERE t.workspace_id=$1 AND f.type_ref ? 'pin'`, [this.config.workspaceId]
+       WHERE t.workspace_id=$1`, [this.config.workspaceId]
     );
-    for (const { type_ref } of bindings.rows) describeType(this.types, type_ref);
+    for (const { type_ref } of bindings.rows) describeBinding(this.types, type_ref);
   }
 
   async newSession({ digest, issuer, subject, scopes, tableId, expires }) {
@@ -227,7 +226,7 @@ export class PostgresStore {
       const table = await this.table(db, session, id);
       const definitions = await fields(db, id);
       for (const field of definitions) {
-        if (field.typeRef.pin) field.valueSchema = describeType(this.types, field.typeRef);
+        field.valueSchema = describeBinding(this.types, field.typeRef);
       }
       return { ...table, fields: definitions, views: await views(db, id) };
     }, ' ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -236,13 +235,12 @@ export class PostgresStore {
   async addField(session, id, input) {
     return this.transaction(async (db) => {
       await this.table(db, session, id, true);
-      if (!input.binding?.pin) throw invalid('An installed type binding is required.');
       const field = {
         id: randomUUID(),
         name: input.name,
         attributes: input.attributes ?? {},
         typeRef: input.binding,
-        valueSchema: describeType(this.types, input.binding)
+        valueSchema: describeBinding(this.types, input.binding)
       };
       if (input.binding.required && (await db.query(
         'SELECT 1 FROM pims_rows WHERE table_id=$1 LIMIT 1', [id])).rowCount) {
@@ -269,49 +267,34 @@ export class PostgresStore {
       );
       if (!result.rowCount) throw hidden();
       await record(db, id, { kind: 'field', fieldId });
-      return result.rows[0];
+      const field = result.rows[0];
+      return { ...field, valueSchema: describeBinding(this.types, field.typeRef) };
     });
   }
 
   async readRows(session, id) {
     return this.transaction(async (db) => {
       await this.table(db, session, id);
+      for (const field of await fields(db, id)) describeBinding(this.types, field.typeRef);
       return { rows: await rows(db, id) };
     }, ' ISOLATION LEVEL REPEATABLE READ READ ONLY');
   }
 
-  async writeRow(session, id, values, rowId) {
+  async addRow(session, id, values) {
     return this.transaction(async (db) => {
       await this.table(db, session, id, true);
       const definitions = await fields(db, id);
       values = cellValues(values);
-      validateRow(this.types, definitions, values, !!rowId);
-      if (!rowId) {
-        const newId = randomUUID();
-        await db.query('INSERT INTO pims_rows (id,table_id,cells) VALUES ($1,$2,$3)', [
-          newId,
-          id,
-          values
-        ]);
-        await initializeRow(db, newId, definitions, values);
-        await record(db, id, { kind: 'row', rowId: newId });
-        return { id: newId, values };
-      }
-      const current = await db.query('SELECT cells FROM pims_rows WHERE id=$1 AND table_id=$2 FOR UPDATE',
-        [rowId,id]);
-      if (!current.rowCount) throw hidden();
-      const previous = cellValues(current.rows[0].cells);
-      for (const [fieldId,value] of Object.entries(values)) {
-        await recordText(db,rowId,fieldId,rowState(previous,fieldId),value);
-      }
-      const result = await db.query(
-        `UPDATE pims_rows SET cells=$3::jsonb WHERE id=$1 AND table_id=$2
-        RETURNING id, cells AS values`,
-        [rowId, id, { ...previous, ...values }]
-      );
-      if (!result.rowCount) throw hidden();
+      validateRow(this.types, definitions, values);
+      const rowId = randomUUID();
+      await db.query('INSERT INTO pims_rows (id,table_id,cells) VALUES ($1,$2,$3)', [
+        rowId,
+        id,
+        values
+      ]);
+      await initializeRow(db, rowId, definitions, values);
       await record(db, id, { kind: 'row', rowId });
-      return result.rows[0];
+      return { id: rowId, values };
     });
   }
 
@@ -364,6 +347,7 @@ export class PostgresStore {
       ).rows;
       for (const table of tables) {
         table.fields = await fields(db, table.id);
+        for (const field of table.fields) describeBinding(this.types, field.typeRef);
         table.views = await views(db, table.id);
         table.rows = await rows(db, table.id);
         await exportHistory(db,table);
@@ -395,7 +379,7 @@ export class PostgresStore {
           t.name
         ]);
         for (const [position, field] of t.fields.entries()) {
-          if (field.typeRef.pin) describeType(this.types, field.typeRef);
+          describeBinding(this.types, field.typeRef);
           await insertField(db, t.id, field, position);
         }
         for (const view of t.views) await insertView(db, t.id, view);

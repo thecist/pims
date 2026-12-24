@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { existingText, isolatedStore, nullable, request, session, allScopes } from './support.js';
+import { readings, addReadingField, setReading, isolatedStore, nullable, request, session, allScopes } from './support.js';
 
 test('sign-out ends just the presented session at this host, regardless of scopes', async (t) => {
   const start = await isolatedStore(t);
@@ -65,7 +65,7 @@ test('authorized table and field creates commit after expiry, and the next actio
 
 test('row and table deletion are unavailable even to an owner and preserve history', async (t) => {
   const start = await isolatedStore(t);
-  const { app, store } = await start(randomUUID(), 'owner');
+  const { app } = await start(randomUUID(), 'owner', readings().types);
   const owner = await session(app, 'owner');
   const reader = await session(app, 'reader');
   const readOnly = await session(app, 'owner', 'tables:read');
@@ -75,9 +75,9 @@ test('row and table deletion are unavailable even to an owner and preserve histo
   const base = catalog + '/' + first.id;
   const other = catalog + '/' + second.id;
   const scoped = await session(app, 'owner', allScopes, first.id);
-  const field = await existingText(store, first.id, 'Item');
-  const row = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: 'A' } }, 201);
-  const kept = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: 'B' } }, 201);
+  const field = await addReadingField(app, owner, first.id, 'Item');
+  const row = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: [1] } }, 201);
+  const kept = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: [2] } }, 201);
   const sibling = await request(app, 'POST', other + '/rows', owner, { values: {} }, 201);
   await request(app, 'PUT', base + '/grants', owner, { subject: 'reader' });
   const rowPath = base + '/rows/' + row.id;
@@ -96,7 +96,7 @@ test('row and table deletion are unavailable even to an owner and preserve histo
 test('PostgreSQL keeps stable definitions, checks live grants, and imports data without authority', async (t) => {
   const start = await isolatedStore(t),
     workspaceId = randomUUID();
-  const { app, store } = await start(workspaceId, 'owner');
+  const { app, store } = await start(workspaceId, 'owner', readings().types);
   await assert.rejects(store.bootstrap('reader'), { code: 'conflict' });
   const owner = await session(app, 'owner'),
     reader = await session(app, 'reader');
@@ -106,29 +106,30 @@ test('PostgreSQL keeps stable definitions, checks live grants, and imports data 
     projects = await create('Projects');
   const inv = '/v1/tables/' + inventory.id,
     proj = '/v1/tables/' + projects.id;
-  const field = await existingText(store, inventory.id, 'Item', { display: 'plain' });
-  const second = await existingText(store, inventory.id, 'Location');
-  const title = await existingText(store, projects.id, 'Project title');
+  const field = await addReadingField(app, owner, inventory.id, 'Item', { display: 'plain' });
+  const second = await addReadingField(app, owner, inventory.id, 'Location');
+  const title = await addReadingField(app, owner, projects.id, 'Project title');
   const row = await request(
     app,
     'POST',
     inv + '/rows',
     owner,
-    { values: { [field.id]: 'Desk lamp' } },
+    { values: { [field.id]: [1] } },
     201
   );
-  await request(app, 'POST', proj + '/rows', owner, { values: { [title.id]: 'PIMS' } }, 201);
-  await request(app, 'PATCH', inv + '/fields/' + field.id, owner, { name: 'Item name' });
+  await request(app, 'POST', proj + '/rows', owner, { values: { [title.id]: [10] } }, 201);
+  const renamed = await request(app, 'PATCH', inv + '/fields/' + field.id, owner, { name: 'Item name' });
+  assert.deepEqual(renamed, { ...field, name: 'Item name' });
   await Promise.all([
-    request(app, 'PATCH', inv + '/rows/' + row.id, owner, { values: { [field.id]: 'Reading lamp' } }),
-    request(app, 'PATCH', inv + '/rows/' + row.id, owner, { values: { [second.id]: 'Desk' } })
+    setReading(app, owner, inv + '/rows/' + row.id + '/cells/' + field.id, 1, 2),
+    setReading(app, owner, inv + '/rows/' + row.id + '/cells/' + second.id, 0, 3)
   ]);
   assert.deepEqual((await request(app, 'GET', inv + '/rows', owner)).rows[0].values, {
-    [field.id]: 'Reading lamp',
-    [second.id]: 'Desk'
+    [field.id]: [2],
+    [second.id]: [3]
   });
   await request(app, 'POST', inv + '/rows', owner, { values: { [title.id]: 'wrong table' } }, 400);
-  await request(app, 'PATCH', proj + '/rows/' + row.id, owner, { values: {} }, 404);
+  await request(app, 'GET', proj + '/rows/' + row.id + '/cells/' + title.id, owner, undefined, 404);
   const initial = await request(app, 'GET', '/v1/tables', reader);
   assert.deepEqual(initial, { workspace: null, tables: [] });
   const grant = await request(app, 'PUT', inv + '/grants', owner, { subject: 'reader' });
@@ -153,7 +154,7 @@ test('PostgreSQL keeps stable definitions, checks live grants, and imports data 
   await request(app, 'GET', '/v1/workspace/export', scoped, undefined, 403);
   const readOnlyOwner = await session(app, 'owner', 'tables:read');
   await request(app, 'PUT', inv + '/grants', readOnlyOwner, { subject: 'reader' }, 403);
-  const other = await start(randomUUID(), 'reader');
+  const other = await start(randomUUID(), 'reader', readings().types);
   await request(other.app, 'GET', '/v1/tables', reader, undefined, 401);
   const family = await session(other.app, 'reader');
   const shared = await request(other.app, 'GET', '/v1/tables', family);
@@ -168,9 +169,11 @@ test('PostgreSQL keeps stable definitions, checks live grants, and imports data 
   await request(other.app, 'GET', inv, family, undefined, 404);
   const manifest = await request(app, 'GET', '/v1/workspace/export', owner);
   const moved = manifest.tables.find((t) => t.id === inventory.id);
-  assert.deepEqual(moved.fields[0], { ...field, name: 'Item name' });
+  const {valueSchema, ...definition} = field;
+  assert.deepEqual(valueSchema.items, {type:'integer'});
+  assert.deepEqual(moved.fields[0], { ...definition, name: 'Item name' });
   assert.deepEqual(moved.views, inventory.views);
-  const destination = await (await isolatedStore(t))(workspaceId, 'projects-api');
+  const destination = await (await isolatedStore(t))(workspaceId, 'projects-api', readings().types);
   const dest = destination.app,
     destOwner = await session(dest, 'projects-api'),
     stranger = await session(dest, 'owner');

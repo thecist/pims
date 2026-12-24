@@ -13,11 +13,9 @@
     "demo:token": "node demo/token.js",
     "openapi": "node scripts/openapi.js",
     "types:verify": "node host/types/verify.js",
-    "transition:string": "node host/replace-text.js",
     "test": "node --test test/contract.test.js test/types.test.js",
-    "test:postgres": "node --test test/postgres.test.js test/typed.test.js test/history.test.js test/decisions.test.js test/string-transition.test.js",
-    "demo:init": "node demo/init.js",
-    "demo:verify": "node --test test/replacement.test.js"
+    "test:postgres": "node --test test/postgres.test.js test/typed.test.js test/history.test.js test/decisions.test.js test/installed.test.js",
+    "demo:init": "node demo/init.js"
   },
   "dependencies": {
     "@fastify/cors": "11.4.3",
@@ -30,8 +28,5 @@
     "pg": "8.23.1",
     "quickjs-emscripten-core": "0.32.0",
     "tar-stream": "3.3.0"
-  },
-  "devDependencies": {
-    "playwright": "1.66.0"
   }
 }

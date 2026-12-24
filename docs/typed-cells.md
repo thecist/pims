@@ -31,7 +31,7 @@ The installer checks the signature, pin, settings schema and operation names. Th
 
 Use [Cognito managed login](cognito.md) for the interactive walkthrough. Grant access using verified subject IDs. Usernames are display labels.
 
-1. Stop older writers to the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap moves the store to format 3. It restricts earlier elevated grants to read, records a baseline for pre-existing text values and preserves earlier typed versions and field bindings. Do not point older writers at this store.
+1. Stop older writers to the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap moves the store to format 3. It restricts earlier elevated grants to read and preserves cell versions and field bindings. Do not point older writers at this store.
 2. Install the desired signed packages with their independent pins and configure the fingerprint as described in the [host guide](../host/README.md#install-and-recover-data-types). The development tests use temporary signing identities. Include all packages needed by existing fields.
 3. Start the host. Startup checks every API 2 binding in the configured workspace against the installation. A missing pin or rejected configuration prevents startup.
 
@@ -58,31 +58,9 @@ The workspace owner can POST this shape to `/v1/tables/{tableId}/fields` with `t
 }
 ```
 
-Every new field requires an explicit binding. Omitting it fails without creating a field. Renaming a field leaves its binding intact. A required field can only be added before any rows exist. Switching existing text fields to String requires a separate migration.
+Every field requires an explicit binding. Startup and import check the complete binding, including the exact installed release and its settings, even on a table with no rows. Omitting it fails without creating a field. Renaming a field leaves its binding intact. A required field can only be added before any rows exist.
 
-Row creation accepts a map of field IDs to JSON values. A missing key means absent. A present key with JSON `null` is valid only if the type accepts it. Required cells must be present and valid. A supplied value starts at v1, an absent cell at v0. A row PATCH can edit existing built-in text fields and leaves omitted keys alone. The host rejects direct updates to bound cells, including String. Use a cell proposal to change them.
-
-## Replace one legacy text field
-
-For a new String field, POST a name and the [example binding](../host/string-3.0.0.json) as `binding` to the fields endpoint. The separate operator command below is only for replacing an existing `pims.text@1.0.0` field. Installing a package, starting the host and previewing a field leave the data intact.
-
-**Confirmation permanently deletes the selected field and its cell versions.** Back up the store and its verified packages first. Review the replacement on a copy. Check client support before proceeding. The table client's Duration and Tags 2.0.0 editors cannot edit [String 3.0.0](https://github.com/thecist/pims-types/tree/v3.0.0#install-300). Use a compatible client for proposals.
-
-Run in the host checkout with the same `PIMS_CONFIG`, database environment variable, `PIMS_TYPES_DIR` and independent `PIMS_TYPES_FINGERPRINT` as the target host. Include the exact signed String pin. Review the example's manual approval policy and settings, or provide your own binding file. Replacement requires `required: false` to preserve absence. The command locks the selected table while it reads and verifies the field's history. Schedule a quiet window for large tables.
-
-In PowerShell, use the table and field UUIDs in `$Table` and `$Field`. Pipe the owner's current PIMS access token from memory in `$OwnerSession` after a configured provider exchange with `tables:write`. Keep it out of arguments, files and shell history.
-
-```powershell
-$OwnerSession | node host/replace-text.js $Table $Field host/string-3.0.0.json
-```
-
-Review the printed workspace, table, field, binding, counts of present and absent cells, and `discardedVersions`. Only if the loss is intentional, set `$Digest` to that preview's `confirm` value. With a valid session, run the separate confirmation.
-
-```powershell
-$OwnerSession | node host/replace-text.js $Table $Field host/string-3.0.0.json --discard-old-history $Digest
-```
-
-The command checks authority again, verifies the same source and binding under lock, and copies each present value exactly as v1. An empty string stays present. An omitted cell stays absent at v0. The field keeps its name, position and attributes under a fresh ID. Update references using the returned `newFieldId`. A stale preview, invalid value, inconsistent history, unsupported view or failed write aborts the transaction. Other fields and grants stay intact. Existing change notifications retain their IDs and cursor order. New field and row notifications signal the refresh. The first accepted edit of a copied cell creates v2.
+Row creation accepts a map of field IDs to JSON values. A missing key means absent. A present key with JSON `null` is valid only if the type accepts it. Required cells must be present and valid. A supplied value starts at v1, an absent cell at v0. To change a saved row, submit a proposal for the affected cell. A proposal only affects that cell.
 
 ## Submit and review
 
@@ -138,14 +116,14 @@ An approved offer records its `resolutionId` separately from the original reques
 
 ## Recovery and tests
 
-GET `cell/versions/{version}` for a specific committed text or typed value. The current row remains authoritative. Version 1 and every 32 versions thereafter are full checkpoints. Between checkpoints the host stores a Unicode splice of canonical JSON when smaller, or a full value. A specific read needs at most 31 deltas. Edits supplied by the type are stored independently for merge and audit. Legacy full versions remain readable. An upgraded text cell starts with a labeled `baseline` when its earlier edits were never recorded. Prior overwritten values and previously deleted rows cannot be recovered from a current value.
+GET `cell/versions/{version}` for a specific committed value. The current row remains authoritative. Version 1 and every 32 versions thereafter are full checkpoints. Between checkpoints the host stores a Unicode splice of canonical JSON when smaller, or a full value. A specific read needs at most 31 deltas. Edits supplied by the type are stored independently for merge and audit.
 
 The owner-only `pims.workspace.v3` export includes a history for every field on every row, including absent cells, plus all submitted revisions, decisions and ordered change events. Import requires an empty workspace with the same ID and exact pins. It validates history, receipt links, interpretation, replay and current values in one transaction. Incomplete or snapshot-only imports fail. Destination ownership and grants remain independent. Historical issuer and subject fields never create accounts or access. Start a fresh change cursor after import. Preserve the full database and approved installation for operational recovery. Row and table deletion are disabled.
 
-Run `npm test` for the contract and registry checks. For `npm run test:postgres`, provide a disposable PostgreSQL database via `PIMS_TEST_DATABASE_URL` or the local Compose configuration. The tests sign short-lived tokens in process and publish only the temporary public key on loopback. Supply `PIMS_TEST_TYPES` and `PIMS_TEST_FINGERPRINT` for a verified Duration and TagSet 2.0.0 installation. Also set `PIMS_TEST_STRING_TYPES` and `PIMS_TEST_STRING_FINGERPRINT` for a verified installation containing String and TagSet 3.0.0. Check the report for skips when either installation is omitted.
+Run `npm test` for the contract and registry checks. For `npm run test:postgres`, provide a disposable PostgreSQL database via `PIMS_TEST_DATABASE_URL` or the local Compose configuration. The tests sign short-lived tokens in process and publish only the temporary public key on loopback. Supply `PIMS_TEST_TYPES` and `PIMS_TEST_FINGERPRINT` for a verified Duration and TagSet 2.0.0 installation. Also set `PIMS_TEST_STRING_TYPES` and `PIMS_TEST_STRING_FINGERPRINT` for a verified installation containing String 3.0.0. Check the report for skips when either installation is omitted.
 
-Export and import cross-check the ordered changes against every proposal revision. Each revision must have a private submission event and, if decided, its corresponding outcome. A committed outcome must follow its public cell version event. An incomplete sequence, a duplicate proposal event or a mismatched author fails the check. Each table carries a required `changeCount` matching the recorded events. A text history must have enough row writes to cover its captured edits. Earlier unrecorded text starts at a baseline with no invented events. Re-export earlier draft transfers from the source store before importing. A rejected import leaves the destination unchanged. These consistency checks do not authenticate the source file.
+Export and import cross-check the ordered changes against every proposal revision. Each revision must have a private submission event and, if decided, its corresponding outcome. A committed outcome must follow its public cell version event. An incomplete sequence, a duplicate proposal event or a mismatched author fails the check. Each table carries a required `changeCount` matching the recorded events. Every row needs a public row event. Re-export earlier draft transfers from the source store before importing. A rejected import leaves the destination unchanged. These consistency checks do not authenticate the source file.
 
-Host UUIDs use lowercase for storage keys and comparisons. Mixed-case references retain the same identity. A row containing two spellings of the same field ID is ambiguous and stops bootstrap or import without applying changes. Bootstrap also records a labeled baseline for a legacy mixed-case text key missed on an earlier upgrade. Text allows 65,536 Unicode code points on write and restore. Normalization leaves subjects, type identities and user content alone. Imported approval requests must use the recorded action's allowed fields. A retired replacement is preserved only as prior history and cannot be submitted as a decision.
+Host UUIDs use lowercase for storage keys and comparisons. Mixed-case references retain the same identity. A row containing two spellings of the same field ID is ambiguous and stops bootstrap or import without applying changes. Normalization leaves subjects, type identities and user content alone. Imported approval requests must use the recorded action's allowed fields. A retired replacement is preserved only as prior history and cannot be submitted as a decision.
 
 Full cell reads and reconciliation still process whole histories. The single-version endpoint uses bounded replay. Automatic catch-up in the UI, field migration and general input discovery remain open.

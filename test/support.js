@@ -6,23 +6,42 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import pg from 'pg';
 import { PostgresStore } from '../host/store.js';
 import { buildApp } from '../host/app.js';
-import { record } from '../host/cells.js';
-import { textType } from '../host/model.js';
+// A signed-release-shaped catalog fixture. Edits replace the first sensor reading.
+// A long, unchanged suffix exercises checkpoint compression without involving UI code.
+export function readings() {
+  const pin = {id:'sha256:'+'a'.repeat(64), version:'2.0.0',
+    digest:'sha256:'+'b'.repeat(64), manifestDigest:'sha256:'+'c'.repeat(64)};
+  const $schema = 'https://json-schema.org/draft/2020-12/schema';
+  const binding = {pin, settings:{}, required:false, approval:'automatic'};
+  const types = {
+    receipt: {packages: [{...pin, name:'readings', apiVersion:'2.0.0', settingsSchema:{
+      $schema, type:'object', properties:{}, additionalProperties:false
+    }}]},
+    run(actual, operation, current, next, edits) {
+      assert.deepEqual(actual,pin);
+      if (operation === 'describe') return {$schema,type:'array',minItems:1,items:{type:'integer'}};
+      if (operation === 'validate') return Array.isArray(current) && current.length > 0 &&
+        current.every(Number.isSafeInteger);
+      if (operation === 'interpret' && Number.isSafeInteger(next)) return {reading:next};
+      if (operation === 'apply' && Number.isSafeInteger(next?.reading)) return [next.reading,...current.slice(1)];
+      if (operation === 'merge') return {kind:'Apply',effectiveEdits:edits};
+      throw Error('Unexpected operation or value');
+    }
+  };
+  return {binding,types};
+}
 
-// Seed an existing field in the isolated test schema. New definitions require
-// a binding, but previously stored text still needs full history coverage.
-export async function existingText(store, tableId, name, attributes = {}) {
-  const field = { id: randomUUID(), name, attributes, typeRef: textType };
-  await store.transaction(async db => {
-    await db.query(
-      `INSERT INTO pims_fields (id, table_id, name, position, attributes, type_ref)
-       SELECT $1, $2, $3, COALESCE(MAX(position), -1) + 1, $4, $5
-       FROM pims_fields WHERE table_id=$2`,
-      [field.id, tableId, name, attributes, field.typeRef]
-    );
-    await record(db, tableId, { kind: 'field', fieldId: field.id });
-  });
-  return field;
+export async function addReadingField(app, owner, tableId, name, attributes = {}) {
+  const {binding} = readings();
+  return request(app,'POST','/v1/tables/'+tableId+'/fields',owner,{name,attributes,binding},201);
+}
+
+export async function setReading(app, owner, cell, baseVersion, reading) {
+  const proposal = {proposalId:randomUUID(),revision:1,baseVersion,
+    ...(baseVersion ? {inputs:[reading]} : {initialize:[reading]})};
+  const receipt = await request(app,'POST',cell+'/proposals',owner,proposal);
+  assert.equal(receipt.decision.outcome,'applied');
+  assert.equal(receipt.decision.version,baseVersion+1);
 }
 
 export function nullable() {
@@ -42,14 +61,6 @@ export function nullable() {
 }
 
 export const allScopes = 'tables:read tables:write grants:manage';
-export async function subjectToken(subject) {
-  const res = await fetch((process.env.PIMS_TEST_ISSUER || 'http://127.0.0.1:4100') + '/token/' + subject, {
-    method: 'POST',
-    redirect: 'error'
-  });
-  assert.equal(res.status, 200, 'Start the loopback demo issuer.');
-  return (await res.json()).token;
-}
 export function tokenBody(token, scope = allScopes, resource) {
   const body = {
     grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',

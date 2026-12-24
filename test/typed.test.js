@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existingText, isolatedStore, nullable, request, session } from './support.js';
+import { isolatedStore, nullable, request, session } from './support.js';
 import { loadTypes } from '../host/types/registry.js';
 import { PostgresStore } from '../host/store.js';
 
@@ -36,8 +36,11 @@ test('FIELD-02 denies new unbound fields without changing the catalog or history
   const snapshot = () => request(app, 'GET', '/v1/workspace/export', owner);
   const before = await snapshot();
   await call('POST', '/fields', owner, {name:'Unbound'}, 400);
-  await call('POST', '/fields', owner, {name:'Legacy', binding:{id:'pims.text', version:'1.0.0'}}, 400);
+  await call('POST', '/fields', owner, {name:'Incomplete', binding:{pin}}, 400);
   const binding = {pin, settings:{}, required:false, approval:'manual'};
+  await call('POST', '/fields', owner, {name:'Unknown', binding:{
+    ...binding, pin:{...pin,manifestDigest:pin.id}
+  }}, 400);
   await call('POST', '/fields', reader, {name:'Denied', binding}, 403);
   assert.deepEqual(await snapshot(), before);
   assert.deepEqual((await field('Bound', pin)).typeRef, binding);
@@ -78,26 +81,27 @@ test('REVIEW-02 portable receipts and automatic initialization survive mixed-cas
 
 test('null is a present value, empty is distinct, and direct writes cannot bypass review', async t => {
   const {pin,types} = nullable();
-  const {call, owner, reader, field, start, workspace, app, store, tableId} = await setup(t, types);
+  const {call, owner, reader, field, start, workspace, app} = await setup(t, types);
   const req = await field('Required', pin, {}, true);
   const opt = await field('Optional', pin);
-  const text = await existingText(store, tableId, 'Text');
-  for (const values of [{}, {[req.id]:false}, {[req.id]:null,[text.id]:null}]) {
+  const sibling = await field('Sibling', pin);
+  for (const values of [{}, {[req.id]:false}, {[req.id]:null,[sibling.id]:false}]) {
     await call('POST','/rows',owner,{values},400);
   }
-  const values = {[req.id]:null, [text.id]:'read'};
+  const values = {[req.id]:null, [sibling.id]:null};
   const row = await call('POST','/rows',owner,{values},201);
   assert.deepEqual(row.values, values);
   const path = '/rows/'+row.id;
   const cell = path+'/cells/'+opt.id;
   await field('Too late',pin,{},true,'manual',409);
-  await call('PATCH',path,owner,{values:{[opt.id]:null}},400);
+  const before = await request(app,'GET','/v1/workspace/export',owner);
+  await call('PATCH',path,owner,{values:{[opt.id]:null}},404);
+  assert.deepEqual(await request(app,'GET','/v1/workspace/export',owner),before);
   assert.equal((await call('GET',cell)).state.present,false);
   const initialize = {proposalId:randomUUID(), revision:1,baseVersion:0,initialize:null};
   await call('POST',cell+'/proposals',reader,initialize,403);
   await call('POST',cell+'/proposals',owner,initialize);
   await call('POST',cell+'/decisions',owner,decide(initialize,0));
-  await call('PATCH',path,owner,{values:{[text.id]:'changed'}});
   assert.equal((await call('GET','/rows')).rows[0].values[opt.id], null);
   const clear = { proposalId:randomUUID(), revision:1, baseVersion:1, clear:true };
   await call('POST',path+'/cells/'+req.id+'/proposals',owner,clear,400);
@@ -152,7 +156,7 @@ test('null is a present value, empty is distinct, and direct writes cannot bypas
     {...original, proposals:original.proposals.map(p=>({...p,mine:false}))});
   assert.deepEqual((await request(target.app,'GET',restoredPath+'/versions/1',dest)).state,
     {present:true,value:null});
-  assert.deepEqual((await call('GET',path+'/cells/'+text.id)).history.map(h=>h.state.value),['read','changed']);
+  assert.deepEqual((await call('GET',path+'/cells/'+sibling.id)).history.map(h=>h.state.value),[null]);
   for (const url of [path,'']) await call('DELETE',url,owner,undefined,404);
   assert.deepEqual(await request(app,'GET','/v1/workspace/export',owner),snapshot);
 });
@@ -356,4 +360,67 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   const pending = (await call('GET',path)).proposals.find(p=>!p.decision);
   assert.equal(pending.proposalId,waiting.proposalId);
   assert.equal((await request(target.app,'GET',rootPath+path+'/versions/4',dest)).state.value.seconds,1200);
+});
+
+test('FIELD-05 rejects malformed or missing persisted bindings at startup, even without rows', async t => {
+  const {pin,types} = nullable();
+  const start = await isolatedStore(t);
+  const {app,store} = await start(randomUUID(),'owner',types);
+  const owner = await session(app,'owner');
+  const table = await request(app,'POST','/v1/tables',owner,{name:'Catalog'},201);
+  const binding = {pin,settings:{},required:false,approval:'manual'};
+  const field = await request(app,'POST','/v1/tables/'+table.id+'/fields',owner,{name:'Option',binding},201);
+  const replace = ref => store.pool.query('UPDATE pims_fields SET type_ref=$1::jsonb WHERE id=$2',
+    [JSON.stringify(ref),field.id]);
+  const stored = async () => (await store.pool.query('SELECT type_ref FROM pims_fields WHERE id=$1',[field.id])).rows[0].type_ref;
+  for (const bad of [null, {}, {id:pin.id,version:pin.version}, {pin}, {...binding,required:'no'},
+    {...binding,approval:'unknown'}, {...binding,pin:{...pin,digest:pin.id}},
+    {...binding,pin:{...pin,unexpected:1}}, {...binding,settings:{unknown:1}}]) {
+    await replace(bad);
+    await assert.rejects(store.ready(),{status:400});
+    assert.deepEqual(await stored(),bad);
+    await request(app,'GET','/v1/tables/'+table.id,owner,undefined,400);
+    await request(app,'POST','/v1/tables/'+table.id+'/rows',owner,{values:{}},400);
+    assert.deepEqual(await stored(),bad);
+  }
+  await replace(binding);
+  await store.ready();
+  assert.deepEqual(await request(app,'GET','/v1/tables/'+table.id+'/rows',owner),{rows:[]});
+  const row = await request(app,'POST','/v1/tables/'+table.id+'/rows',owner,{values:{[field.id]:null}},201);
+  const snapshot = () => request(app,'GET','/v1/workspace/export',owner);
+  const before = await snapshot();
+  const cell='/v1/tables/'+table.id+'/rows/'+row.id+'/cells/'+field.id;
+  await replace({pin});
+  await request(app,'GET',cell,owner,undefined,400);
+  await request(app,'GET',cell+'/versions/1',owner,undefined,400);
+  await request(app,'POST',cell+'/proposals',owner,
+    {proposalId:randomUUID(),revision:1,baseVersion:1,clear:true},400);
+  await request(app,'GET','/v1/workspace/export',owner,undefined,400);
+  await replace(binding);
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('FIELD-05 PORT-01 importing an invalid field rolls back the complete manifest', async t => {
+  const {pin,types} = nullable();
+  const workspace = randomUUID();
+  const {app} = await (await isolatedStore(t))(workspace,'owner',types);
+  const owner = await session(app,'owner');
+  const table = await request(app,'POST','/v1/tables',owner,{name:'Source'},201);
+  const binding = {pin,settings:{},required:false,approval:'manual'};
+  await request(app,'POST','/v1/tables/'+table.id+'/fields',owner,{name:'First',binding},201);
+  await request(app,'POST','/v1/tables/'+table.id+'/fields',owner,{name:'Second',binding},201);
+  const manifest = await request(app,'GET','/v1/workspace/export',owner);
+  const target = await (await isolatedStore(t))(workspace,'next',types);
+  const token = await session(target.app,'next');
+  const snapshot = () => request(target.app,'GET','/v1/workspace/export',token);
+  const before = await snapshot();
+  for (const typeRef of [undefined, {}, {pin}, {id:pin.id,version:pin.version},
+    {...binding,approval:'unsupported'}, {...binding,pin:{...pin,digest:pin.id}}]) {
+    const broken=structuredClone(manifest);
+    broken.tables[0].fields[1].typeRef=typeRef;
+    await request(target.app,'POST','/v1/workspace/import',token,broken,400);
+    assert.deepEqual(await snapshot(),before);
+  }
+  await request(target.app,'POST','/v1/workspace/import',token,manifest,201);
+  assert.deepEqual(await snapshot(),manifest);
 });

@@ -13,11 +13,11 @@ PIMS gives people control of their data, its presentation, and who can access it
 
 ## First three milestones
 
-1. **December 11, 2026 — local table app.** In the local renderer, create Inventory and Projects with different text fields and add and edit rows over HTTPS. Use the local Dockerized host with a separate PostgreSQL service. Share Inventory with a person and Projects with an API client. Demonstrate an allowed read, a denied read on the other table, and denial on the next read after revocation. Replace the host container and reopen both tables with rows and grant state intact.
+1. **December 11, 2026 — local table app.** In the local renderer, create Inventory and Projects with different explicitly bound fields and add and edit rows over HTTPS. Use the local Dockerized host with a separate PostgreSQL service. Share Inventory with a person and Projects with an API client. Demonstrate an allowed read, a denied read on the other table, and denial on the next read after revocation. Replace the host container and reopen both tables with rows and grant state intact.
 2. **December 14–16 — author and publish types.** Verified December 14. The independent TypeScript project `pims-types` published signed Duration and TagSet 1.0.0 releases to CodeArtifact. A separate program fetched, verified and exercised both archives. Offline npm installation also passed.
 3. **December 25 — install pinned types.** Verified early on December 15. Two fresh host containers on the same PostgreSQL service loaded identical signed releases from a restored copy and an independent installation. A changed archive stopped startup before the listener opened.
 
-Start week one with a single working path: create Inventory and a text field, write a row, reopen the renderer, and read the row back through the documented API. These are acceptance criteria. Record actual implementation and demo status when verified.
+Start week one with a single working path: create Inventory and a field bound to a verified type, write a row, reopen the renderer, and read the row back through the documented API. These are acceptance criteria. Record actual implementation and demo status when verified.
 
 ## Working agreements
 
@@ -46,7 +46,7 @@ The [host installation guide](host/README.md#install-and-recover-data-types) cov
 
 See [typed fields and review](docs/typed-cells.md) for the first API 2 path and its open decisions. Keep earlier release archives intact. Run only the signed 2.0.0 data type interface. Package versions, the HTTP namespace, storage formats and CLI tooling protocol are independent. Preserve original interpreted edits, decisions and effective edits separately. A stale proposal commits against the current head. Only use diff to realize the exact proposed value deliberately selected during conflict resolution. Never accept a custom decision target. Keep absence distinct from JSON null and change cursors independent from cell versions. Test the host with `npm test` and `npm run test:postgres`, including the signed fixtures when available.
 
-See [decision checks](docs/review-checks.md) for the current executable safeguards. Owner permissions allow self-approval. Direct grants are read-only. Keep row and table deletion disabled pending a retention policy. Preserve text and typed history through all transfers.
+See [decision checks](docs/review-checks.md) for the current executable safeguards. Owner permissions allow self-approval. Direct grants are read-only. Keep row and table deletion disabled pending a retention policy. Preserve complete cell history through all transfers.
 
 ## Week 2 design context
 

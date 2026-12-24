@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {existingText,isolatedStore,session,request} from './support.js';
+import {readings,addReadingField,setReading,isolatedStore,session,request} from './support.js';
 
 async function fixture(t) {
   const start = await isolatedStore(t);
-  const {app,store}=await start(randomUUID(),'owner');
+  const {app,store}=await start(randomUUID(),'owner',readings().types);
   const owner=await session(app,'owner'), reader=await session(app,'guest');
   const post=(url,body)=>request(app,'POST',url,owner,body,201);
   const table = await post('/v1/tables',{name:'Policy'});
   const root='/v1/tables/'+table.id;
-  const field=await existingText(store, table.id, 'Title');
-  const row=await post(root+'/rows',{values:{[field.id]:'Original'}});
+  const field=await addReadingField(app,owner,table.id,'Samples');
+  const row=await post(root+'/rows',{values:{[field.id]:[1]}});
   const path=root+'/rows/'+row.id;
   const snapshot=()=>request(app,'GET','/v1/workspace/export',owner);
   return {app,store,root,path,owner,reader,snapshot,field};
@@ -30,15 +30,15 @@ test('ACCESS-01 rejects elevated grants without changing the table or its grants
   assert.deepEqual(await snapshot(),before);
 });
 
-test('HISTORY-01 and AUTH-02 transfer text versions without credentials or authority',async t=>{
+test('HISTORY-01 and AUTH-02 transfer cell versions without credentials or authority',async t=>{
   const {app,root,path,owner,reader,snapshot,field}=await fixture(t);
-  await request(app,'PATCH',path,owner,{values:{[field.id]:'Revised'}});
+  await setReading(app,owner,path+'/cells/'+field.id,1,2);
   const data=await snapshot();
   for (const value of [owner,reader]) assert.ok(!JSON.stringify(data).includes(value));
   assert.doesNotMatch(JSON.stringify(data),/access_token|subject_token|refresh_token|password|session_token/);
   assert.equal(data.format,'pims.workspace.v3');
   assert.equal(data.tables[0].rows[0].histories[0].version,2);
-  assert.equal((await request(app,'GET',path+'/cells/'+field.id+'/versions/1',owner)).state.value,'Original');
+  assert.deepEqual((await request(app,'GET',path+'/cells/'+field.id+'/versions/1',owner)).state.value,[1]);
   await request(app,'PUT',root+'/grants',owner,{subject:'guest'});
   await request(app,'GET','/v1/workspace/export',reader,undefined,403);
 });
@@ -81,7 +81,7 @@ test('REVIEW-05 and SYNC-01 owner can self-approve, read-only users cannot act o
   const post=(path,payload,person=owner,status=201)=>request(app,'POST',path,person,payload,status);
   const table=await post('/v1/tables',{name:'Personal'});
   const root='/v1/tables/'+table.id;
-  const field=await post(root+'/fields',{name:'Text',binding:{pin,settings:{},required:true,approval:'manual'}});
+  const field=await post(root+'/fields',{name:'Note',binding:{pin,settings:{},required:true,approval:'manual'}});
   const row=await post(root+'/rows',{values:{[field.id]:'original'}});
   const cell=root+'/rows/'+row.id+'/cells/'+field.id;
   await request(app,'PUT',root+'/grants',owner,{subject:'guest'});

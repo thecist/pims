@@ -219,10 +219,10 @@ if (inventory) {
       <h2 id="types">Data types</h2>
       <p>
         These are the JSON types exposed by this host. Fields in a PIMS table have a separate
-        <a href="#type-TypeRef">TypeRef</a>. Choose built-in text or an installed API 2 pin from
+        <a href="#type-TypeRef">TypeRef</a>. Choose an installed API 2 pin from
         <code>GET /v1/types</code>. A <a href="#type-Row">Row</a> maps stable field IDs to JSON values.
         A missing key means empty. An explicit null must be valid for the configured type.
-        Submit changes to installed fields as a <a href="#type-Proposal">Proposal</a> based on a cell
+        Submit changes as a <a href="#type-Proposal">Proposal</a> based on a cell
         version. Use a <a href="#type-Decision">Decision</a> to review a revision at the current head.
         Conflict resolution can select the current or submitted value or an offered type choice.
         A different edit needs its own proposal. GET <code>/versions/&lt;version&gt;</code> under

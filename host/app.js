@@ -215,17 +215,7 @@ export async function buildApp(config, store, types) {
     { params, body: rowInput },
     201,
     ref('Row'),
-    (r) => store.writeRow(r.principal, r.params.tableId, r.body.values)
-  );
-  route(
-    'PATCH',
-    t + '/rows/:rowId',
-    'Update the supplied cells of a row',
-    write,
-    { params: obj({ tableId: id, rowId: id }), body: rowInput },
-    200,
-    ref('Row'),
-    (r) => store.writeRow(r.principal, r.params.tableId, r.body.values, r.params.rowId)
+    (r) => store.addRow(r.principal, r.params.tableId, r.body.values)
   );
   route(
     'GET',

@@ -26,7 +26,7 @@ docker compose up --build -d --wait
 
 Compose uses pinned image digests and the host installs its locked npm dependencies. The initializer generates a random database password in the ignored `.env` file and preserves it on later runs. The local stack binds its published ports to loopback. PostgreSQL has its own service and named volume. The host container holds no durable state.
 
-The legacy Compose project is a test fixture for the original HTTPS replacement test. Keep it separate from any workspace that trusts Cognito. The PostgreSQL tests can also run independently with `PIMS_TEST_DATABASE_URL` and use temporary signing keys in the test process.
+The default Compose project is an isolated test fixture. Keep it separate from any workspace that trusts a configured identity provider. The PostgreSQL tests can also run independently with `PIMS_TEST_DATABASE_URL` and use temporary signing keys in the test process.
 
 The [host API guide](http://127.0.0.1:8080/docs) includes a complete token exchange and Inventory read. The host serves [OpenAPI JSON](http://127.0.0.1:8080/openapi.json) from the same route definitions used for validation. A [versioned copy](docs/openapi.json) ships with the source.
 
@@ -41,7 +41,7 @@ docker compose cp gateway:/data/caddy/pki/authorities/local/root.crt .scratch/de
 curl --fail --cacert .scratch/demo-ca.crt https://localhost:8443/healthz
 ```
 
-On Windows PowerShell, use `curl.exe` for the curl command. For interactive HTTPS, use a browser profile that trusts the demo CA and enter `https://localhost:8443` in the renderer. The automated browser check verifies the certificate chain and pins that gateway’s public key in its temporary browser. It leaves the machine trust store alone.
+On Windows PowerShell, use `curl.exe` for the curl command. For interactive use, follow the [Cognito setup guide](docs/cognito.md).
 
 ```sh
 npm test
@@ -50,7 +50,7 @@ npm run test:postgres
 
 - `npm test` checks the published API contract, external token verification, signed package installation, rollback and isolated type execution.
 - `npm run test:postgres` creates disposable schemas in the local demo database. It exercises field renames, concurrent edits, direct grants across workspaces, table-scoped sessions, and an atomic export/import into an independently bootstrapped destination.
-- The historical `demo:verify` test assumes a renderer with a **New text field** action. That flow is incompatible with mandatory bindings. Use the [signed PostgreSQL tests](docs/typed-cells.md#recovery-and-tests) for replacement, grants and restart coverage.
+- See the [signed PostgreSQL tests](docs/typed-cells.md#recovery-and-tests) for verified installations, host restart and transfer coverage.
 
 ### Restart
 
@@ -73,15 +73,15 @@ The [installation and recovery guide](host/README.md#install-and-recover-data-ty
 
 ## Storage, permissions and portability
 
-See [typed fields and proposal review](docs/typed-cells.md) for the API 2 integration, schema preparation, approval policies and recovery limits. Bootstrap an existing store with its configured owner before running this host. Existing text fields keep their bindings. The separate [String replacement command](docs/typed-cells.md#replace-one-legacy-text-field) previews a single field. Confirming it permanently removes the original field and its versions from the store.
+See [typed fields and proposal review](docs/typed-cells.md) for the API 2 integration, schema preparation, approval policies and recovery limits. Bootstrap an existing store with its configured owner before running this host. Each field must have a complete binding to an installed release. The host checks the exact release and settings before serving a workspace or restoring a manifest.
 
 | Resource | Durable representation |
 | --- | --- |
 | Workspace | Stable ID, display name and explicitly bootstrapped owner identified by issuer and subject |
 | Table | A logical table ID with one home workspace |
-| Field | A stable ID, name, position, attributes and an exact API 2 binding with settings, presence and approval rules. Older text fields require migration. |
+| Field | A stable ID, name, position, attributes and an exact API 2 binding with settings, presence and approval rules. |
 | Row | One authoritative map of field IDs to JSON values. Renaming a field preserves its values |
-| Cell history | Text and typed checkpoints with smaller deltas. Typed versions preserve proposals, decisions and effective edits. |
+| Cell history | Full checkpoints with smaller deltas between them. Versions preserve proposals, decisions and effective edits. |
 | View | Stable view ID and definition. The initial table view displays all fields in field order |
 | Direct grant | Read-only access for an issuer and subject on one table. Other resources remain private |
 | Session | Digest of a short-lived opaque token, its principal, host audience, workspace, scopes and optional table limit |
@@ -97,7 +97,7 @@ Moving to another compatible host takes four steps.
 3. As that destination owner, POST the manifest to `/v1/workspace/import` with `tables:write`. The import runs in one transaction. A conflict or invalid field reference rolls it back.
 4. Grant destination recipients access explicitly. Past author and reviewer identities are attribution only. The manifest excludes ownership, sessions, credentials and grants. An existing store retains its authoritative grants when a host is replaced.
 
-The `pims.workspace.v3` manifest carries complete cell histories, proposal revisions, decisions and ordered events. It requires matching installed pins. Back up the store and exact installation before upgrading. Run bootstrap with older writers stopped. Storage format 3 records the earliest known text value as a baseline and limits existing grants to read. Snapshot-only imports fail. The JSON import limit defaults to 8 MiB. A destination operator can set `manifestMaxBytes` in its host config for larger exports that fit in memory. The week-one renderer loads a table’s rows together.
+The `pims.workspace.v3` manifest carries complete cell histories, proposal revisions, decisions and ordered events. It requires matching installed pins. Back up the store and exact installation before upgrading. Run bootstrap with older writers stopped. Storage format 3 limits existing grants to read. Snapshot-only imports fail. The JSON import limit defaults to 8 MiB. A destination operator can set `manifestMaxBytes` in its host config for larger exports that fit in memory. The week-one renderer loads a table’s rows together.
 
 ## Run a host on AWS with external PostgreSQL
 

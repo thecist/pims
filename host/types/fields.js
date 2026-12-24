@@ -1,5 +1,6 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { invalid, conflict } from '../errors.js';
+import { binding as bindingSchema } from '../contract.js';
 import { matchesSchema } from './schema.js';
 import resultSchema from './resolutions.schema.json' with {type:'json'};
 
@@ -22,6 +23,16 @@ function installation(types, pin) {
     ['id', 'version', 'digest', 'manifestDigest'].every(k => p[k] === pin[k]));
 }
 
+// Describing a candidate type needs only a pin and settings. A field also
+// carries its presence rule and approval policy, including on disk.
+const fieldSchema = {$schema:'https://json-schema.org/draft/2020-12/schema', ...bindingSchema};
+export function describeBinding(types, binding) {
+  if (!object(binding) || !matchesSchema(fieldSchema, binding)) {
+    throw invalid('A complete installed type binding is required.');
+  }
+  return describeType(types, binding);
+}
+
 export function describeType(types, binding) {
   const found = installation(types, binding.pin);
   const { settings } = binding;
@@ -33,35 +44,25 @@ export function describeType(types, binding) {
 }
 
 export function validate(types, binding, value) {
-  const schema = describeType(types, binding);
+  validateValue(types, binding, value, describeType(types, binding));
+}
+
+function validateValue(types, binding, value, schema) {
   if (!matchesSchema(schema, value)) throw invalid('The value violates the configured schema.');
   if (run(types, binding, 'validate', value, binding.settings) !== true) {
     throw invalid('The value violates the pinned type or its settings.');
   }
 }
 
-// Match JSON Schema maxLength in Unicode code points, including supplementary
-// characters formerly accepted by built-in text fields.
-export function validText(value) {
-  if (typeof value !== 'string') return false;
-  if (value.length <= 65536) return true;
-  return value.length <= 131072 && [...value].length <= 65536;
-}
-
-export function validateRow(types, fields, values, patch = false) {
+export function validateRow(types, fields, values) {
   const known = new Set(fields.map(f => f.id));
   if (Object.keys(values).some(key => !known.has(key))) throw invalid('Unknown field.');
   for (const { id, typeRef } of fields) {
-    if (!Object.hasOwn(values, id)) {
-      if (!patch && typeRef.required) throw invalid('A required field is absent.');
-      continue;
-    }
-    const value = values[id];
-    if (typeRef.pin) {
-      if (patch) throw invalid('Submit a cell proposal to change an installed field.');
-      validate(types, typeRef, value);
-    } else if (!validText(value)) {
-      throw invalid('A text field accepts a string of up to 65536 characters.');
+    const schema = describeBinding(types, typeRef);
+    if (Object.hasOwn(values, id)) {
+      validateValue(types, typeRef, values[id], schema);
+    } else if (typeRef.required) {
+      throw invalid('A required field is absent.');
     }
   }
 }
