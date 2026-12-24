@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {readings,addReadingField,setReading,isolatedStore,session,request} from './support.js';
+import {readings,addReadingField,setReading,isolatedStore,session,request,grantRead} from './support.js';
 
 async function fixture(t) {
   const start = await isolatedStore(t);
@@ -20,10 +20,11 @@ async function fixture(t) {
 test('ACCESS-01 rejects elevated grants without changing the table or its grants',async t=>{
   const {app,root,owner,reader,snapshot}=await fixture(t);
   const url=root+'/grants';
-  await request(app,'PUT',url,owner,{subject:'guest'});
+  await grantRead(app,root,owner,'guest');
   const before=await snapshot(), grants=await request(app,'GET',url,owner);
   for (const permission of ['review','propose']) {
-    await request(app,'PUT',url,owner,{subject:'guest',permission},400);
+    await request(app,'POST',root+'/sharing-requests',owner,
+      {action:'grant',grants:[{subject:'guest',permission,expiresAt:null}],useBefore:null},400);
   }
   assert.deepEqual(await request(app,'GET',url,owner),grants);
   assert.equal((await request(app,'GET',root,reader)).access,'read');
@@ -39,7 +40,7 @@ test('HISTORY-01 and AUTH-02 transfer cell versions without credentials or autho
   assert.equal(data.format,'pims.workspace.v3');
   assert.equal(data.tables[0].rows[0].histories[0].version,2);
   assert.deepEqual((await request(app,'GET',path+'/cells/'+field.id+'/versions/1',owner)).state.value,[1]);
-  await request(app,'PUT',root+'/grants',owner,{subject:'guest'});
+  await grantRead(app,root,owner,'guest');
   await request(app,'GET','/v1/workspace/export',reader,undefined,403);
 });
 
@@ -84,7 +85,7 @@ test('REVIEW-05 and SYNC-01 owner can self-approve, read-only users cannot act o
   const field=await post(root+'/fields',{name:'Note',binding:{pin,settings:{},required:true,approval:'manual'}});
   const row=await post(root+'/rows',{values:{[field.id]:'original'}});
   const cell=root+'/rows/'+row.id+'/cells/'+field.id;
-  await request(app,'PUT',root+'/grants',owner,{subject:'guest'});
+  await grantRead(app,root,owner,'guest');
   const cursor=(await request(app,'GET',root+'/changes',owner)).nextCursor;
   const changes=root+'/changes?after='+cursor;
   const proposal={proposalId:randomUUID(),baseVersion:1,revision:1,inputs:['!']};

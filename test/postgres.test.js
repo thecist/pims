@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { readings, addReadingField, setReading, isolatedStore, nullable, request, session, allScopes } from './support.js';
+import { readings, addReadingField, setReading, isolatedStore, nullable, request, session, allScopes, grantRead, revokeRead } from './support.js';
 
 test('sign-out ends just the presented session at this host, regardless of scopes', async (t) => {
   const start = await isolatedStore(t);
@@ -53,7 +53,8 @@ test('authorized table and field creates commit after expiry, and the next actio
   expireAfterPermission('table', fieldWriter);
   const title = await request(app, 'POST', fields, fieldWriter, { name: 'Title', binding }, 201);
   await request(app, 'POST', fields, fieldWriter, { name: 'Too late again', binding }, 401);
-  await request(app, 'PUT', tables + '/' + table.id + '/grants', fieldWriter, { subject: 'reader' }, 401);
+  await request(app, 'POST', tables + '/' + table.id + '/sharing-requests', fieldWriter,
+    {action:'grant',grants:[{subject:'reader',permission:'read',expiresAt:null}],useBefore:null}, 401);
 
   const observer = await session(app, 'owner');
   const catalog = await request(app, 'GET', tables, observer);
@@ -79,7 +80,7 @@ test('row and table deletion are unavailable even to an owner and preserve histo
   const row = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: [1] } }, 201);
   const kept = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: [2] } }, 201);
   const sibling = await request(app, 'POST', other + '/rows', owner, { values: {} }, 201);
-  await request(app, 'PUT', base + '/grants', owner, { subject: 'reader' });
+  await grantRead(app,base,owner,'reader');
   const rowPath = base + '/rows/' + row.id;
   const before = await request(app,'GET','/v1/workspace/export',owner);
   for (const url of [rowPath, base, other]) {
@@ -132,9 +133,9 @@ test('PostgreSQL keeps stable definitions, checks live grants, and imports data 
   await request(app, 'GET', proj + '/rows/' + row.id + '/cells/' + title.id, owner, undefined, 404);
   const initial = await request(app, 'GET', '/v1/tables', reader);
   assert.deepEqual(initial, { workspace: null, tables: [] });
-  const grant = await request(app, 'PUT', inv + '/grants', owner, { subject: 'reader' });
-  assert.deepEqual(await request(app, 'PUT', inv + '/grants', owner, { subject: 'reader' }), grant);
-  await request(app, 'PUT', proj + '/grants', owner, { subject: 'projects-api' });
+  const grant = await grantRead(app,inv,owner,'reader');
+  assert.deepEqual(await grantRead(app,inv,owner,'reader'), grant);
+  await grantRead(app,proj,owner,'projects-api');
   assert.deepEqual(
     (await request(app, 'GET', '/v1/tables', reader)).tables.map((t) => t.id),
     [inventory.id]
@@ -153,7 +154,8 @@ test('PostgreSQL keeps stable definitions, checks live grants, and imports data 
   await request(app, 'GET', proj, scoped, undefined, 404);
   await request(app, 'GET', '/v1/workspace/export', scoped, undefined, 403);
   const readOnlyOwner = await session(app, 'owner', 'tables:read');
-  await request(app, 'PUT', inv + '/grants', readOnlyOwner, { subject: 'reader' }, 403);
+  await request(app, 'POST', inv + '/sharing-requests', readOnlyOwner,
+    {action:'grant',grants:[{subject:'reader',permission:'read',expiresAt:null}],useBefore:null}, 403);
   const other = await start(randomUUID(), 'reader', readings().types);
   await request(other.app, 'GET', '/v1/tables', reader, undefined, 401);
   const family = await session(other.app, 'reader');
@@ -164,7 +166,7 @@ test('PostgreSQL keeps stable definitions, checks live grants, and imports data 
     [inventory.id]
   );
   await request(other.app, 'GET', proj, family, undefined, 404);
-  await request(app, 'DELETE', inv + '/grants/' + grant.id, owner, undefined, 204);
+  await revokeRead(app,inv,owner,grant.id);
   await request(app, 'GET', inv + '/rows', reader, undefined, 404);
   await request(other.app, 'GET', inv, family, undefined, 404);
   const manifest = await request(app, 'GET', '/v1/workspace/export', owner);

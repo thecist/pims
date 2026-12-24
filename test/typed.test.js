@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { isolatedStore, nullable, request, session } from './support.js';
+import { isolatedStore, nullable, request, session, grantRead, revokeRead } from './support.js';
 import { loadTypes } from '../host/types/registry.js';
 import { PostgresStore } from '../host/store.js';
 
@@ -19,15 +19,15 @@ async function setup(t, types) {
   const bystander = await session(app, 'projects-api');
   const table = await request(app, 'POST', '/v1/tables', owner, {name: 'Changes'}, 201);
   const base = '/v1/tables/' + table.id;
-  const grant = (subject, permission = 'read') =>
-    request(app, 'PUT', base + '/grants', owner, { subject, permission });
+  const grant = subject => grantRead(app,base,owner,subject);
   await grant('reader');
   await grant('projects-api');
   const call = (method, path, bearer = owner, body, status) =>
     request(app, method, base + path, bearer, body, status);
   const field = (name, pin, settings = {}, required = false, approval = 'manual', status = 201) =>
     call('POST', '/fields', owner, { name, binding: {pin, settings, required, approval} }, status);
-  return {app, store, start, workspace, tableId: table.id, owner, reader, bystander, call, field, grant};
+  const revoke = id => revokeRead(app,base,owner,id);
+  return {app, store, start, workspace, tableId: table.id, owner, reader, bystander, call, field, grant, revoke};
 }
 
 test('FIELD-02 denies new unbound fields without changing the catalog or history', async t => {
@@ -199,7 +199,7 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   { skip: !installation && 'Supply the independent test installation and fingerprint.' }, async t => {
   assert.ok(process.env.PIMS_TEST_FINGERPRINT);
   const types = await loadTypes(installation,process.env.PIMS_TEST_FINGERPRINT);
-  const {app, store, owner, reader, bystander, call, field, grant, start, workspace} = await setup(t,types);
+  const {app, store, owner, reader, bystander, call, field, grant, revoke, start, workspace} = await setup(t,types);
   await request(app,'GET','/v1/types',undefined,undefined,401);
   const catalog = (await request(app,'GET','/v1/types',owner)).packages;
   const duration = pinOf(catalog.find(p=>p.name==='duration' && p.apiVersion==='2.0.0'));
@@ -223,7 +223,8 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   const initial = (await call('GET','/changes')).nextCursor;
   const p1 = proposal(1,'+1m');
   for (const access of ['propose','review','owner']) {
-    await call('PUT','/grants',owner,{subject:'projects-api',permission:access},400);
+    await call('POST','/sharing-requests',owner,
+      {action:'grant',grants:[{subject:'projects-api',permission:access,expiresAt:null}],useBefore:null},400);
   }
   await submit(p1,403,bystander);
   await submit(p1,403,reader);
@@ -313,9 +314,9 @@ test('signed Duration and TagSet reconcile against PostgreSQL history and exact 
   assert.equal((await call('GET',root+auto.id)).version,2);
   const waiting=proposal(7,'+1m');
   await submit(waiting);
-  const g=await grant('reader','read');
+  const g=await grant('reader');
   await review(decide(waiting,7),403,reader);
-  await call('DELETE','/grants/'+g.id,owner,undefined,204);
+  await revoke(g.id);
   await call('GET','/changes',reader,undefined,404);
   await call('GET',path,reader,undefined,404);
   assert.equal((await store.pool.query('SELECT count(*)::int AS n FROM pims_cell_versions')).rows[0].n,12);

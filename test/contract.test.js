@@ -42,6 +42,12 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
   assert.deepEqual(decision.properties.action.enum,
     ['approve','choose','keep','acceptProposed','return','reject','withdraw']);
   assert.deepEqual(spec.components.schemas.Grant.properties.permission.enum,['read']);
+  const table = '/v1/tables/{tableId}';
+  assert.equal(spec.paths[table+'/grants'].put, undefined);
+  assert.equal(spec.paths[table+'/grants/{grantId}'], undefined);
+  assert.ok(spec.paths[table+'/sharing-requests'].post);
+  assert.ok(spec.paths[table+'/sharing-requests/{requestId}/apply'].post);
+  assert.deepEqual(spec.paths['/v1/sharing-decisions'].post.security, []);
   assert.deepEqual(spec.components.schemas.Manifest.properties.format.enum,['pims.workspace.v3']);
   for (const match of JSON.stringify(spec).matchAll(/"\$ref":"#\/components\/schemas\/([^"]+)"/g)) {
     assert.ok(spec.components.schemas[match[1]], 'Missing schema ' + match[1]);

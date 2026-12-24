@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import pg from 'pg';
@@ -81,6 +81,7 @@ export function demoDatabase() {
 // The database suite exercises ID-token verification without an interactive
 // login or a service that can issue tokens for arbitrary subjects.
 const signFor = new WeakMap();
+const approvalKeys = new WeakMap();
 async function testIdentity(t) {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const kid = randomUUID();
@@ -105,6 +106,9 @@ async function testIdentity(t) {
 
 export async function isolatedStore(t) {
   const { identity, sign } = await testIdentity(t);
+  const approvalKey = await generateKeyPair('EdDSA');
+  const approval = { origin:'https://approval.example.test', hostOrigin:'https://host.example.test',
+    publicKey:await exportJWK(approvalKey.publicKey) };
   const url = new URL(demoDatabase());
   const admin = new pg.Client({ connectionString: url.href });
   await admin.connect();
@@ -124,14 +128,16 @@ export async function isolatedStore(t) {
       await admin.end();
     }
   });
-  return async (workspaceId, owner, types) => {
+  return async (workspaceId, owner, types, settings = approval) => {
     const config = JSON.parse(readFileSync(new URL('../config/demo.json', import.meta.url)));
     config.workspaceId = workspaceId;
     config.identity = identity;
     config.databaseUrl = url.href;
+    config.approval = settings;
     const store = new PostgresStore(config, types);
     const app = await buildApp(config, store, types);
     signFor.set(app, sign);
+    approvalKeys.set(app, approvalKey.privateKey);
     services.push({ app, store });
     await store.bootstrap(owner);
     await store.ready();
@@ -167,4 +173,43 @@ export async function session(app, subject, scope, resource) {
   });
   assert.equal(result.statusCode, 200, 'Form token exchange succeeded');
   return result.json().access_token;
+}
+
+// Only an isolated test authority has this signing key. Exercise the actual
+// browser receipt route, never a grant bypass or privileged host flag.
+export function linkData(pending) {
+  const bytes = Buffer.from(new URL(pending.approvalUrl).hash.slice(1),'base64url');
+  return { ...JSON.parse(bytes), digest:createHash('sha256').update(bytes).digest('base64url') };
+}
+
+export async function signDecision(app, pending, decision = 'approve', overrides = {}) {
+  const link = linkData(pending);
+  return new SignJWT({decision, digest:link.digest, provider:link.account.issuer,
+    subject:link.account.subject, ...overrides})
+    .setProtectedHeader({alg:'EdDSA',typ:'approval+jwt'}).setIssuer(new URL(pending.approvalUrl).origin)
+    .setAudience(link.reply).setJti(link.id).setIssuedAt().setExpirationTime('1m').sign(approvalKeys.get(app));
+}
+
+export async function confirmSharing(app, pending, decision = 'approve', status = 200, overrides) {
+  const receipt = await signDecision(app,pending,decision,overrides);
+  const response = await app.inject({method:'POST',url:'/v1/sharing-decisions',
+    headers:{'content-type':'application/x-www-form-urlencoded'},payload:new URLSearchParams({receipt}).toString()});
+  assert.equal(response.statusCode,status,response.body);
+}
+
+export async function approvedSharing(app, root, owner, input) {
+  const url = root + '/sharing-requests';
+  const pending = await request(app,'POST',url,owner,{...input,useBefore:null},201);
+  await confirmSharing(app,pending);
+  await request(app,'POST',url+'/'+pending.id+'/apply',owner,{});
+}
+
+export async function grantRead(app,root,owner,subject,expiresAt = null) {
+  await approvedSharing(app,root,owner,{action:'grant',grants:[{subject,permission:'read',expiresAt}]});
+  const {grants} = await request(app,'GET',root+'/grants',owner);
+  return grants.find(g => g.subject===subject);
+}
+
+export function revokeRead(app,root,owner,grantId) {
+  return approvedSharing(app,root,owner,{action:'revoke',grantIds:[grantId]});
 }

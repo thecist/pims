@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {loadTypes} from '../host/types/registry.js';
-import {isolatedStore,request,session} from './support.js';
+import {isolatedStore,request,session,grantRead} from './support.js';
 
 const directory = process.env.PIMS_TEST_STRING_TYPES;
 const fingerprint = process.env.PIMS_TEST_STRING_FINGERPRINT;
@@ -37,7 +37,7 @@ test('FIELD-05 HISTORY-01 PORT-01 a signed String uses the regular proposal and 
     await state(populated,1,{present:true,value:initial});
     await state(blank,1,{present:true,value:''});
     await state(omitted,0,{present:false});
-    await request(app,'PUT',base+'/grants',owner,{subject:'guest'});
+    await grantRead(app,base,owner,'guest');
     const exportData=(service,token)=>request(service,'GET','/v1/workspace/export',token);
     const before=await exportData(app,owner);
     const proposal={proposalId:randomUUID(),revision:1,baseVersion:1,inputs:[{kind:'append',text:'!'}]};

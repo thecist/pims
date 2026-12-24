@@ -13,7 +13,8 @@ const ddl = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 // Parameters 1–3 describe the workspace and external principal for this host.
 const owner = '(w.id = $1 AND w.owner_issuer = $2 AND w.owner_subject = $3)';
 const shared = `EXISTS (SELECT 1 FROM pims_grants g WHERE g.table_id = t.id
-                  AND g.issuer = $2 AND g.subject = $3)`;
+                  AND g.issuer = $2 AND g.subject = $3 AND g.permission='read'
+                  AND (g.expires_at IS NULL OR g.expires_at > statement_timestamp()))`;
 const visibility = `SELECT t.id, t.name, CASE WHEN ${owner} THEN 'owner' ELSE 'read' END AS access
   FROM pims_tables t JOIN pims_workspaces w ON w.id = t.workspace_id
   WHERE (${owner} OR ${shared}) AND ($4::uuid IS NULL OR t.id = $4)`;
@@ -114,7 +115,7 @@ export class PostgresStore {
 
   async checkVersion(db) {
     const { rows } = await db.query('SELECT version FROM pims_format WHERE singleton');
-    if (rows[0]?.version !== 3) throw new Error('Unsupported PIMS storage format.');
+    if (rows[0]?.version !== 4) throw new Error('Unsupported PIMS storage format.');
   }
 
   async ready() {
@@ -146,7 +147,8 @@ export class PostgresStore {
   async session(digest) {
     const { workspaceId, identity } = this.config;
     const result = await this.pool.query(
-      `SELECT issuer, subject, scopes, table_id AS "tableId"
+      `SELECT digest, issuer, subject, scopes, table_id AS "tableId",
+        expires_at AS "expiresAt", statement_timestamp() AS "checkedAt"
       FROM pims_sessions WHERE digest=$1 AND workspace_id=$2 AND issuer=$3 AND audience=$4
       AND expires_at > clock_timestamp()`,
       [digest, workspaceId, identity.issuer, identity.audience]
@@ -304,35 +306,13 @@ export class PostgresStore {
       return {
         grants: (
           await db.query(
-            'SELECT id, issuer, subject, permission FROM pims_grants WHERE table_id=$1 ORDER BY subject',
+            `SELECT id, issuer, subject, permission, expires_at AS "expiresAt"
+             FROM pims_grants WHERE table_id=$1
+             AND (expires_at IS NULL OR expires_at > statement_timestamp()) ORDER BY subject`,
             [id]
           )
         ).rows
       };
-    });
-  }
-
-  async grant(session, id, subject, permission = 'read') {
-    if (permission !== 'read') throw forbidden();
-    return this.transaction(async (db) => {
-      await this.table(db, session, id, true);
-      if (subject === session.subject) throw invalid('The workspace owner already has access.');
-      const result = await db.query(
-        `INSERT INTO pims_grants (id,table_id,issuer,subject,permission) VALUES ($1,$2,$3,$4,$5)
-        ON CONFLICT (table_id,issuer,subject) DO UPDATE SET permission=EXCLUDED.permission
-        RETURNING id, issuer, subject, permission`,
-        [randomUUID(), id, this.config.identity.issuer, subject, permission]
-      );
-      await record(db, id, { kind: 'permissions' });
-      return result.rows[0];
-    });
-  }
-
-  async revoke(session, id, grantId) {
-    await this.transaction(async (db) => {
-      await this.table(db, session, id, true);
-      await db.query('DELETE FROM pims_grants WHERE table_id=$1 AND id=$2', [id, grantId]);
-      await record(db, id, { kind: 'permissions' });
     });
   }
 

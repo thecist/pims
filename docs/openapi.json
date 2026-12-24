@@ -557,16 +557,160 @@
             "enum": [
               "read"
             ]
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "id",
           "issuer",
           "subject",
-          "permission"
+          "permission",
+          "expiresAt"
         ],
         "additionalProperties": false,
         "description": "Direct read-only access for one subject."
+      },
+      "SharingRequest": {
+        "description": "useBefore is the latest application time, or null for session end. Each expiresAt is the end of access, or null until revoked. Use UTC ISO timestamps with milliseconds.",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "grant"
+                ]
+              },
+              "grants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "pattern": "\\S"
+                    },
+                    "permission": {
+                      "type": "string",
+                      "enum": [
+                        "read"
+                      ]
+                    },
+                    "expiresAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "subject",
+                    "permission",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1
+              },
+              "useBefore": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "grants",
+              "useBefore"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "revoke"
+                ]
+              },
+              "grantIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "minItems": 1
+              },
+              "useBefore": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "grantIds",
+              "useBefore"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SharingStatus": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "cancelled",
+              "expired",
+              "applied",
+              "stale"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "additionalProperties": false
       },
       "TableSummary": {
         "type": "object",
@@ -2017,34 +2161,18 @@
             }
           }
         }
-      },
-      "put": {
-        "summary": "Grant read-only access to one subject",
+      }
+    },
+    "/v1/tables/{tableId}/sharing-requests": {
+      "post": {
+        "summary": "Request approval for an exact set of grants or revocations",
         "description": "Requires grants:manage and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "subject": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 255,
-                    "pattern": "\\S"
-                  },
-                  "permission": {
-                    "type": "string",
-                    "enum": [
-                      "read"
-                    ]
-                  }
-                },
-                "required": [
-                  "subject"
-                ],
-                "additionalProperties": false
+                "$ref": "#/components/schemas/SharingRequest"
               }
             }
           }
@@ -2061,12 +2189,26 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Direct read-only access for one subject.",
+          "201": {
+            "description": "Default Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Grant"
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "approvalUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "approvalUrl"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -2084,9 +2226,9 @@
         }
       }
     },
-    "/v1/tables/{tableId}/grants/{grantId}": {
-      "delete": {
-        "summary": "Revoke a direct grant",
+    "/v1/tables/{tableId}/sharing-requests/{requestId}": {
+      "get": {
+        "summary": "Check the decision from the initiating session",
         "description": "Requires grants:manage and current resource permission.",
         "parameters": [
           {
@@ -2104,13 +2246,147 @@
               "format": "uuid"
             },
             "in": "path",
-            "name": "grantId",
+            "name": "requestId",
             "required": true
           }
         ],
         "responses": {
-          "204": {
-            "description": "Default Response"
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/sharing-requests/{requestId}/apply": {
+      "post": {
+        "summary": "Apply the entire approved request once",
+        "description": "Requires grants:manage and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "requestId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sharing-decisions": {
+      "post": {
+        "summary": "Receive a signed decision through the browser",
+        "description": "Receive a signed decision through the browser",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "receipt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  }
+                },
+                "required": [
+                  "receipt"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "receipt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  }
+                },
+                "required": [
+                  "receipt"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Default Response",

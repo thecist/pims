@@ -15,6 +15,7 @@ export const attrs = { type: 'object', additionalProperties: true };
 const str = { type: 'string' };
 const exact = (value) => ({ type: 'string', enum: [value] });
 export const permission = exact('read');
+const deadline = { anyOf: [{ type:'string', format:'date-time' }, { type:'null' }] };
 const digest = { type: 'string', pattern: '^sha256:[0-9a-f]{64}$' };
 export const pin = obj({ id: digest, version: str, digest, manifestDigest: digest });
 export const binding = obj({
@@ -75,9 +76,17 @@ export const schemas = {
     description: 'Field IDs map to JSON values. An absent key is empty. Use a cell proposal to change a value.' },
   Row: obj({ id, values: ref('Values') }),
   Grant: {
-    ...obj({ id, issuer: str, subject, permission }),
+    ...obj({ id, issuer: str, subject, permission, expiresAt: deadline }),
     description: 'Direct read-only access for one subject.'
   },
+  SharingRequest: {
+    description: 'useBefore is the latest application time, or null for session end. Each expiresAt is the end of access, or null until revoked. Use UTC ISO timestamps with milliseconds.',
+    oneOf: [
+      obj({action:exact('grant'), grants:{...array(obj({ subject, permission, expiresAt:deadline })),minItems:1}, useBefore:deadline}),
+      obj({action:exact('revoke'), grantIds:{...array(id),minItems:1}, useBefore:deadline})
+    ]
+  },
+  SharingStatus: obj({id, status:{type:'string',enum:['pending','approved','cancelled','expired','applied','stale']}}),
   TableSummary: obj({ id, name, access: { type: 'string', enum: ['read', 'owner'] } }),
   Table: obj({
     id,
