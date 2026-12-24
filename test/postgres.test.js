@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { isolatedStore, request, session, allScopes } from './support.js';
+import { existingText, isolatedStore, nullable, request, session, allScopes } from './support.js';
 
 test('sign-out ends just the presented session at this host, regardless of scopes', async (t) => {
   const start = await isolatedStore(t);
@@ -23,7 +23,9 @@ test('sign-out ends just the presented session at this host, regardless of scope
 
 test('authorized table and field creates commit after expiry, and the next action needs a fresh session', async (t) => {
   const start = await isolatedStore(t);
-  const { app, store } = await start(randomUUID(), 'owner');
+  const { pin, types } = nullable();
+  const binding = { pin, settings: {}, required: false, approval: 'manual' };
+  const { app, store } = await start(randomUUID(), 'owner', types);
 
   function expireAfterPermission(method, token) {
     const check = store[method].bind(store);
@@ -44,13 +46,13 @@ test('authorized table and field creates commit after expiry, and the next actio
   expireAfterPermission('workspace', tableWriter);
   const table = await request(app, 'POST', tables, tableWriter, { name: 'Projects' }, 201);
   const fields = tables + '/' + table.id + '/fields';
-  await request(app, 'POST', fields, tableWriter, { name: 'Too late' }, 401);
+  await request(app, 'POST', fields, tableWriter, { name: 'Too late', binding }, 401);
   await request(app, 'POST', tables, tableWriter, { name: 'Too late' }, 401);
 
   const fieldWriter = await session(app, 'owner');
   expireAfterPermission('table', fieldWriter);
-  const title = await request(app, 'POST', fields, fieldWriter, { name: 'Title' }, 201);
-  await request(app, 'POST', fields, fieldWriter, { name: 'Too late again' }, 401);
+  const title = await request(app, 'POST', fields, fieldWriter, { name: 'Title', binding }, 201);
+  await request(app, 'POST', fields, fieldWriter, { name: 'Too late again', binding }, 401);
   await request(app, 'PUT', tables + '/' + table.id + '/grants', fieldWriter, { subject: 'reader' }, 401);
 
   const observer = await session(app, 'owner');
@@ -63,7 +65,7 @@ test('authorized table and field creates commit after expiry, and the next actio
 
 test('row and table deletion are unavailable even to an owner and preserve history', async (t) => {
   const start = await isolatedStore(t);
-  const { app } = await start(randomUUID(), 'owner');
+  const { app, store } = await start(randomUUID(), 'owner');
   const owner = await session(app, 'owner');
   const reader = await session(app, 'reader');
   const readOnly = await session(app, 'owner', 'tables:read');
@@ -73,7 +75,7 @@ test('row and table deletion are unavailable even to an owner and preserve histo
   const base = catalog + '/' + first.id;
   const other = catalog + '/' + second.id;
   const scoped = await session(app, 'owner', allScopes, first.id);
-  const field = await request(app, 'POST', base + '/fields', owner, { name: 'Item' }, 201);
+  const field = await existingText(store, first.id, 'Item');
   const row = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: 'A' } }, 201);
   const kept = await request(app, 'POST', base + '/rows', owner, { values: { [field.id]: 'B' } }, 201);
   const sibling = await request(app, 'POST', other + '/rows', owner, { values: {} }, 201);
@@ -104,16 +106,9 @@ test('PostgreSQL keeps stable definitions, checks live grants, and imports data 
     projects = await create('Projects');
   const inv = '/v1/tables/' + inventory.id,
     proj = '/v1/tables/' + projects.id;
-  const field = await request(
-    app,
-    'POST',
-    inv + '/fields',
-    owner,
-    { name: 'Item', attributes: { display: 'plain' } },
-    201
-  );
-  const second = await request(app, 'POST', inv + '/fields', owner, { name: 'Location' }, 201);
-  const title = await request(app, 'POST', proj + '/fields', owner, { name: 'Project title' }, 201);
+  const field = await existingText(store, inventory.id, 'Item', { display: 'plain' });
+  const second = await existingText(store, inventory.id, 'Location');
+  const title = await existingText(store, projects.id, 'Project title');
   const row = await request(
     app,
     'POST',

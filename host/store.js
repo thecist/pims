@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { conflict, forbidden, hidden, invalid, unauthenticated } from './errors.js';
-import { textType, defaultView } from './model.js';
+import { defaultView } from './model.js';
 import { describeType, validateRow } from './types/fields.js';
 import { initializeRow, record } from './cells.js';
 import { recordText, rowState } from './history.js';
@@ -236,18 +236,17 @@ export class PostgresStore {
   async addField(session, id, input) {
     return this.transaction(async (db) => {
       await this.table(db, session, id, true);
+      if (!input.binding?.pin) throw invalid('An installed type binding is required.');
       const field = {
         id: randomUUID(),
         name: input.name,
         attributes: input.attributes ?? {},
-        typeRef: input.binding ?? textType
+        typeRef: input.binding,
+        valueSchema: describeType(this.types, input.binding)
       };
-      if (input.binding) {
-        field.valueSchema = describeType(this.types, input.binding);
-        if (input.binding.required && (await db.query(
-          'SELECT 1 FROM pims_rows WHERE table_id=$1 LIMIT 1', [id])).rowCount) {
-          throw conflict('Existing rows need an explicit backfill before a required field can be added.');
-        }
+      if (input.binding.required && (await db.query(
+        'SELECT 1 FROM pims_rows WHERE table_id=$1 LIMIT 1', [id])).rowCount) {
+        throw conflict('Existing rows need an explicit backfill before a required field can be added.');
       }
       const { rows } = await db.query(
         'SELECT COALESCE(MAX(position), -1)+1 AS next FROM pims_fields WHERE table_id=$1',

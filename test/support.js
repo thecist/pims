@@ -6,6 +6,40 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import pg from 'pg';
 import { PostgresStore } from '../host/store.js';
 import { buildApp } from '../host/app.js';
+import { record } from '../host/cells.js';
+import { textType } from '../host/model.js';
+
+// Seed an existing field in the isolated test schema. New definitions require
+// a binding, but previously stored text still needs full history coverage.
+export async function existingText(store, tableId, name, attributes = {}) {
+  const field = { id: randomUUID(), name, attributes, typeRef: textType };
+  await store.transaction(async db => {
+    await db.query(
+      `INSERT INTO pims_fields (id, table_id, name, position, attributes, type_ref)
+       SELECT $1, $2, $3, COALESCE(MAX(position), -1) + 1, $4, $5
+       FROM pims_fields WHERE table_id=$2`,
+      [field.id, tableId, name, attributes, field.typeRef]
+    );
+    await record(db, tableId, { kind: 'field', fieldId: field.id });
+  });
+  return field;
+}
+
+export function nullable() {
+  const pin = { id: 'sha256:'+'1'.repeat(64), version:'2.0.0', digest:'sha256:'+'2'.repeat(64),
+    manifestDigest:'sha256:'+'3'.repeat(64) };
+  const types = {
+    receipt: { packages: [{...pin, name:'nullable', apiVersion:'2.0.0', settingsSchema:{
+      $schema:'https://json-schema.org/draft/2020-12/schema', type:'object', properties:{}, additionalProperties:false
+    }}] },
+    run(_pin, op, value) {
+      if (op === 'describe') return { $schema:'https://json-schema.org/draft/2020-12/schema',type:'null' };
+      if (op === 'validate') return value === null;
+      throw Error('Absence must never reach interpret or merge.');
+    }
+  };
+  return {pin, types};
+}
 
 export const allScopes = 'tables:read tables:write grants:manage';
 export async function subjectToken(subject) {

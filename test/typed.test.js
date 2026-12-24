@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { isolatedStore, request, session } from './support.js';
+import { existingText, isolatedStore, nullable, request, session } from './support.js';
 import { loadTypes } from '../host/types/registry.js';
 import { PostgresStore } from '../host/store.js';
 
@@ -27,24 +27,21 @@ async function setup(t, types) {
     request(app, method, base + path, bearer, body, status);
   const field = (name, pin, settings = {}, required = false, approval = 'manual', status = 201) =>
     call('POST', '/fields', owner, { name, binding: {pin, settings, required, approval} }, status);
-  return {app, store, start, workspace, owner, reader, bystander, call, field, grant};
+  return {app, store, start, workspace, tableId: table.id, owner, reader, bystander, call, field, grant};
 }
 
-function nullable() {
-  const pin = { id: 'sha256:'+'1'.repeat(64), version:'2.0.0', digest:'sha256:'+'2'.repeat(64),
-    manifestDigest:'sha256:'+'3'.repeat(64) };
-  const types = {
-    receipt: { packages: [{...pin, name:'nullable', apiVersion:'2.0.0', settingsSchema:{
-      $schema:'https://json-schema.org/draft/2020-12/schema', type:'object', properties:{}, additionalProperties:false
-    }}] },
-    run(_pin, op, value) {
-      if (op === 'describe') return { $schema:'https://json-schema.org/draft/2020-12/schema',type:'null' };
-      if (op === 'validate') return value === null;
-      throw Error('Absence must never reach interpret or merge.');
-    }
-  };
-  return {pin, types};
-}
+test('FIELD-02 denies new unbound fields without changing the catalog or history', async t => {
+  const {pin, types} = nullable();
+  const {call, app, owner, reader, field} = await setup(t, types);
+  const snapshot = () => request(app, 'GET', '/v1/workspace/export', owner);
+  const before = await snapshot();
+  await call('POST', '/fields', owner, {name:'Unbound'}, 400);
+  await call('POST', '/fields', owner, {name:'Legacy', binding:{id:'pims.text', version:'1.0.0'}}, 400);
+  const binding = {pin, settings:{}, required:false, approval:'manual'};
+  await call('POST', '/fields', reader, {name:'Denied', binding}, 403);
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual((await field('Bound', pin)).typeRef, binding);
+});
 
 test('REVIEW-02 portable receipts and automatic initialization survive mixed-case UUIDs', async t => {
   const {pin,types} = nullable();
@@ -81,10 +78,10 @@ test('REVIEW-02 portable receipts and automatic initialization survive mixed-cas
 
 test('null is a present value, empty is distinct, and direct writes cannot bypass review', async t => {
   const {pin,types} = nullable();
-  const {call, owner, reader, field, start, workspace, app} = await setup(t, types);
+  const {call, owner, reader, field, start, workspace, app, store, tableId} = await setup(t, types);
   const req = await field('Required', pin, {}, true);
   const opt = await field('Optional', pin);
-  const text = await call('POST','/fields',owner,{name:'Text'},201);
+  const text = await existingText(store, tableId, 'Text');
   for (const values of [{}, {[req.id]:false}, {[req.id]:null,[text.id]:null}]) {
     await call('POST','/rows',owner,{values},400);
   }

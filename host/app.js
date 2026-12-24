@@ -176,9 +176,9 @@ export async function buildApp(config, store, types) {
   route(
     'POST',
     t + '/fields',
-    'Add a text field or bind an exact installed API 2 release',
+    'Add a field bound to an exact installed API 2 release',
     write,
-    { params, body: obj({ name, attributes: attrs, binding }, ['name']) },
+    { params, body: obj({ name, attributes: attrs, binding }, ['name','binding']) },
     201,
     ref('Field'),
     (r) => store.addField(r.principal, r.params.tableId, r.body)

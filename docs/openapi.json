@@ -1670,7 +1670,7 @@
     },
     "/v1/tables/{tableId}/fields": {
       "post": {
-        "summary": "Add a text field or bind an exact installed API 2 release",
+        "summary": "Add a field bound to an exact installed API 2 release",
         "description": "Requires tables:write and current resource permission.",
         "requestBody": {
           "required": true,
@@ -1771,7 +1771,8 @@
                   }
                 },
                 "required": [
-                  "name"
+                  "name",
+                  "binding"
                 ],
                 "additionalProperties": false
               }

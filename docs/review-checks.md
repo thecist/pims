@@ -2,7 +2,7 @@
 
 Check the actual branch diff against the applicable decision IDs before each PR update. Publish the observed behavior, result, gap and follow-up for each one. Use Compliant, Partial, Deviation or Deferred. Do not assume that a passing test establishes the desired behavior. Ask the maintainer before introducing policy changes.
 
-Run `npm test` and `npm run test:postgres` with both verified packages and their independent fingerprint as described in [typed fields](typed-cells.md). Check the run for skipped tests. Use an isolated store. Record the previous failing behavior for a regression.
+Run `npm test` and `npm run test:postgres` with both verified installations and their independent fingerprints as described in [typed fields](typed-cells.md#recovery-and-tests). Check the run for skipped tests. Use an isolated store. Record the previous failing behavior for a regression.
 
 | ID | Expected outcome | Check |
 | --- | --- | --- |
@@ -10,7 +10,8 @@ Run `npm test` and `npm run test:postgres` with both verified packages and their
 | ACCESS-01, REVIEW-01, REVIEW-04, REVIEW-05 | Read-only grants, owner self-approval, only exact conflict choices, unchanged state on denial | [Decision tests](../test/decisions.test.js) and [signed review](../test/typed.test.js) |
 | REVIEW-08–11, TYPE-08, HISTORY-01 | Resolution lists allow only offered choices. An explicit null always waits. A setting name never dictates the choice. Preserve archived decisions and the signed legacy format. | [Resolution checks](../test/types.test.js), [signed legacy review](../test/typed.test.js) and the type collection’s signed resolution integration tests |
 | REVIEW-02, REVIEW-03, FIELD-01, SYNC-01 | Exact revisions, distinct retries, type-defined partial results, required values, null, independent cursors | [Signed review](../test/typed.test.js) and [cursor checks](../test/decisions.test.js) |
-| HISTORY-01, HISTORY-02, HISTORY-03 | History survives transfer and restart, bounded version reads, deletion disabled | [History and upgrade](../test/history.test.js), [round trips](../test/typed.test.js) and [denied deletion](../test/postgres.test.js) |
+| FIELD-02, FIELD-04 | Require an installed binding. Only a confirmed replacement can discard a legacy field's history. Present values restart at v1 and absent cells stay absent. | [Field rejection](../test/typed.test.js) and [signed replacement, rollback and transfer](../test/string-transition.test.js) |
+| HISTORY-01, HISTORY-02, HISTORY-03 | History survives transfer and restart, bounded version reads, row and table deletion disabled | [History and upgrade](../test/history.test.js), [round trips](../test/typed.test.js) and [denied deletion](../test/postgres.test.js) |
 | PORT-01, TYPE-01, TYPE-02, TYPE-03 | Exact API 2 installation, independent host verification, isolated type calls, no field rebinding | [Registry](../test/types.test.js), [signed review](../test/typed.test.js), [host recovery](../host/README.md#install-and-recover-data-types) |
 | TYPE-04, FIELD-01, REVIEW-03 | Settings and value schemas, closed merge outcomes, refusal of invalid writes with unchanged history | [Type contract](typed-cells.md#what-counts-as-an-installable-data-type), [negative fixtures](../test/types.test.js), [PostgreSQL checks](../test/typed.test.js) |
 

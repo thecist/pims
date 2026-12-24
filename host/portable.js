@@ -188,7 +188,7 @@ function checkReceipt(types, binding, history, receipt, previous) {
   check(equal(selected.candidate,change.state) && equal(selected.effectiveEdits,change.effectiveEdits));
 }
 
-function validateCell(types, binding, cell, current) {
+export function validateCell(types, binding, cell, current) {
   check(cell.entries.length === cell.version);
   const history = expand(cell.entries);
   check(equal(history.at(-1)?.state ?? empty,current));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {isolatedStore, request, session} from './support.js';
+import {existingText, isolatedStore, request, session} from './support.js';
 import {encode, reconstruct, interval} from '../host/history.js';
 import {present} from '../host/types/fields.js';
 
@@ -27,8 +27,8 @@ test('text PATCH keeps version history across checkpoints, restart and a full ex
   const post = (path,payload)=>request(app,'POST',path,token,payload,201);
   const table = await post('/v1/tables',{name:'Text'});
   const root = '/v1/tables/'+table.id;
-  const field = await post(root+'/fields',{name:'Article'});
-  const optional = await post(root+'/fields',{name:'Later'});
+  const field = await existingText(store, table.id, 'Article');
+  const optional = await existingText(store, table.id, 'Later');
   const text = i => 'A'.repeat(500)+' ✨ '+i+' B'.repeat(500);
   const values = i => ({[field.id]:text(i)});
   const row = await post(root+'/rows',{values:values(1)});
@@ -93,7 +93,7 @@ test('HISTORY-01 text uses the original Unicode length limit on write and restor
   const post=(url,body,status=201)=>request(app,'POST',url,token,body,status);
   const table=await post('/v1/tables',{name:'Books'});
   const root='/v1/tables/'+table.id;
-  const field=await post(root+'/fields',{name:'Title'});
+  const field=await existingText(store, table.id, 'Title');
   const text='📚'.repeat(65536);
   const rowId=randomUUID();
   await store.pool.query('INSERT INTO pims_rows VALUES ($1,$2,$3)',[rowId,table.id,{[field.id]:text}]);
@@ -116,7 +116,7 @@ test('PORT-01 mixed-case text baselines survive upgrade and duplicate spellings 
   const token=await session(app,'owner');
   const table=await request(app,'POST','/v1/tables',token,{name:'Legacy'},201);
   const root='/v1/tables/'+table.id;
-  const field=await request(app,'POST',root+'/fields',token,{name:'Title'},201);
+  const field=await existingText(store, table.id, 'Title');
   const key=field.id.toUpperCase();
   const row=randomUUID();
   await store.pool.query('INSERT INTO pims_rows VALUES ($1,$2,$3)',[row,table.id,{[key]:'Kept'}]);
@@ -152,7 +152,7 @@ test('upgrade labels existing text as a baseline and downgrades earlier elevated
   const token = await session(app,'owner'), guest = await session(app,'other');
   const table = await request(app,'POST','/v1/tables',token,{name:'Upgrade'},201);
   const root = '/v1/tables/'+table.id;
-  const field = await request(app,'POST',root+'/fields',token,{name:'Label'},201);
+  const field = await existingText(store, table.id, 'Label');
   await request(app,'PUT',root+'/grants',token,{subject:'other'});
   const row = randomUUID();
   // Simulate the older on-disk layout in this disposable schema.

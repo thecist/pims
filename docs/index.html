@@ -184,13 +184,17 @@ if (inventory) {
           table URL.
         </li>
         <li>
-          POST <code>{"name":"Item"}</code> to the table’s <code>/fields</code> endpoint. Keep the
-          returned field ID.
+          Choose an installed release from <code>GET /v1/types</code>. For a TagSet field, POST
+          the name and a binding to <code>/fields</code>. Set <code>binding.pin</code> to the exact
+          <code>id</code>, <code>version</code>, <code>digest</code> and <code>manifestDigest</code>
+          from that release. Include <code>settings</code> of <code>{}</code>,
+          <code>required</code> of <code>false</code> and <code>approval</code> of
+          <code>"manual"</code> in the binding. Keep the returned field ID.
         </li>
         <li>
-          POST <code>{"values":{"&lt;field ID&gt;":"Desk lamp"}}</code> to <code>/rows</code>. PATCH
-          <code>/rows/&lt;row ID&gt;</code> with the same shape to edit specific cells. GET
-          <code>/rows</code> to reopen them.
+          POST <code>{"values":{"&lt;field ID&gt;":["lamp"]}}</code> to <code>/rows</code>.
+          GET <code>/rows</code> to reopen the rows. Submit later edits to
+          <code>/rows/&lt;row ID&gt;/cells/&lt;field ID&gt;/proposals</code>.
         </li>
         <li>
           PUT <code>{"subject":"&lt;recipient subject&gt;"}</code> to <code>/grants</code>. The recipient
