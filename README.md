@@ -46,13 +46,11 @@ On Windows PowerShell, use `curl.exe` for the curl command. For interactive HTTP
 ```sh
 npm test
 npm run test:postgres
-npx playwright install chromium
-npm run demo:verify
 ```
 
 - `npm test` checks the published API contract, external token verification, signed package installation, rollback and isolated type execution.
 - `npm run test:postgres` creates disposable schemas in the local demo database. It exercises field renames, concurrent edits, direct grants across workspaces, table-scoped sessions, and an atomic export/import into an independently bootstrapped destination.
-- `npm run demo:verify` requires the separately running table client on port 4173. It drives the renderer over HTTPS, checks the edited Inventory row with an independent PostgreSQL connection, and tests two signed-in recipients. It verifies the next request after revocation, replaces just the host container, compares container IDs and reopens both tables. It leaves the example tables available to inspect. On a repeat run, example names receive a unique suffix when the originals already exist. An installed Edge or Chrome can be selected with `PIMS_BROWSER_CHANNEL=msedge` or `chrome` in the test process environment.
+- The historical `demo:verify` test assumes a renderer with a **New text field** action. That flow is incompatible with mandatory bindings. Use the [signed PostgreSQL tests](docs/typed-cells.md#recovery-and-tests) for replacement, grants and restart coverage.
 
 ### Restart
 
@@ -71,17 +69,17 @@ Keep the database volume and its matching credential across restarts. To update 
 
 ## Install pinned data types
 
-The [installation and recovery guide](host/README.md#install-and-recover-data-types) covers installation through `pims-cli`, the read-only package directory and the independently stored fingerprint. The default configuration runs with built-in text alone. On a configured host, inspect the mounted packages and compare them with the expected fingerprint using `docker compose exec -T host npm run types:verify`.
+The [installation and recovery guide](host/README.md#install-and-recover-data-types) covers installation through `pims-cli`, the read-only package directory and the independently stored fingerprint. Install a verified type before creating a field. On a configured host, inspect the mounted packages and compare them with the expected fingerprint using `docker compose exec -T host npm run types:verify`.
 
 ## Storage, permissions and portability
 
-See [typed fields and proposal review](docs/typed-cells.md) for the API 2 integration, schema preparation, approval policies and recovery limits. Bootstrap an existing store with its configured owner before running this host. Existing text fields keep their bindings.
+See [typed fields and proposal review](docs/typed-cells.md) for the API 2 integration, schema preparation, approval policies and recovery limits. Bootstrap an existing store with its configured owner before running this host. Existing text fields keep their bindings. The separate [String replacement command](docs/typed-cells.md#replace-one-legacy-text-field) previews a single field. Confirming it permanently removes the original field and its versions from the store.
 
 | Resource | Durable representation |
 | --- | --- |
 | Workspace | Stable ID, display name and explicitly bootstrapped owner identified by issuer and subject |
 | Table | A logical table ID with one home workspace |
-| Field | A stable ID, name, position, attributes and built-in text or an exact API 2 binding with settings, presence and approval rules |
+| Field | A stable ID, name, position, attributes and an exact API 2 binding with settings, presence and approval rules. Older text fields require migration. |
 | Row | One authoritative map of field IDs to JSON values. Renaming a field preserves its values |
 | Cell history | Text and typed checkpoints with smaller deltas. Typed versions preserve proposals, decisions and effective edits. |
 | View | Stable view ID and definition. The initial table view displays all fields in field order |

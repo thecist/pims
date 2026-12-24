@@ -28,6 +28,10 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
   assert.ok(token.requestBody.content['application/x-www-form-urlencoded']);
   assert.ok(spec.paths['/v1/tables/{tableId}/rows/{rowId}'].patch);
   assert.ok(spec.components.schemas.Manifest);
+  const field = spec.paths['/v1/tables/{tableId}/fields'].post
+    .requestBody.content['application/json'].schema;
+  assert.deepEqual(field.required,['name','binding'],'FIELD-02 requires an explicit field binding');
+  assert.deepEqual(field.properties.binding.required,['pin','settings','required','approval']);
   for (const path of ['/v1/tables/{tableId}','/v1/tables/{tableId}/rows/{rowId}']) {
     assert.equal(spec.paths[path].delete, undefined);
   }

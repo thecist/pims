@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {isolatedStore,session,request} from './support.js';
+import {existingText,isolatedStore,session,request} from './support.js';
 
 async function fixture(t) {
   const start = await isolatedStore(t);
@@ -10,7 +10,7 @@ async function fixture(t) {
   const post=(url,body)=>request(app,'POST',url,owner,body,201);
   const table = await post('/v1/tables',{name:'Policy'});
   const root='/v1/tables/'+table.id;
-  const field=await post(root+'/fields',{name:'Title'});
+  const field=await existingText(store, table.id, 'Title');
   const row=await post(root+'/rows',{values:{[field.id]:'Original'}});
   const path=root+'/rows/'+row.id;
   const snapshot=()=>request(app,'GET','/v1/workspace/export',owner);
