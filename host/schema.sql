@@ -65,6 +65,22 @@ CREATE INDEX IF NOT EXISTS pims_session_expiry ON pims_sessions (expires_at);
 
 ALTER TABLE pims_grants ADD COLUMN IF NOT EXISTS permission text NOT NULL DEFAULT 'read'
   CHECK (permission = 'read');
+ALTER TABLE pims_grants ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+
+-- These requests confer no permission by themselves. End their lifetime with
+-- the originating session. Durable grants and version history are independent.
+CREATE TABLE IF NOT EXISTS pims_sharing_requests (
+  id uuid PRIMARY KEY,
+  table_id uuid NOT NULL REFERENCES pims_tables,
+  session_digest bytea NOT NULL REFERENCES pims_sessions(digest) ON DELETE CASCADE,
+  scope jsonb NOT NULL,
+  request_digest text NOT NULL,
+  use_before timestamptz NOT NULL,
+  status text NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','approved','cancelled','applied','stale'))
+);
+CREATE INDEX IF NOT EXISTS pims_request_session ON pims_sharing_requests (session_digest);
+CREATE INDEX IF NOT EXISTS pims_request_table ON pims_sharing_requests (table_id);
 
 -- A row remains the authoritative current value. These immutable records let
 -- reviewers reconstruct the exact base and replay the intervening transitions.
@@ -135,5 +151,8 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Ambiguous field IDs in a stored row. No migration was applied.';
   END IF;
+
+  -- Older hosts do not enforce grant expiry or sharing approval.
+  UPDATE pims_format SET version=4 WHERE singleton AND version=3;
 END
 $migration$;

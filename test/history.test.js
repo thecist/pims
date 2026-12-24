@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {readings, addReadingField, setReading, isolatedStore, request, session} from './support.js';
+import {readings, addReadingField, setReading, isolatedStore, request, session, grantRead} from './support.js';
 import {encode, reconstruct, interval} from '../host/history.js';
 import {present} from '../host/types/fields.js';
 
@@ -112,7 +112,7 @@ test('ACCESS-01 upgrade restricts earlier elevated grants and preserves bound ce
   const table=await request(app,'POST','/v1/tables',token,{name:'Upgrade'},201);
   const root='/v1/tables/'+table.id;
   const field=await addReadingField(app,token,table.id,'Samples');
-  await request(app,'PUT',root+'/grants',token,{subject:'other'});
+  await grantRead(app,root,token,'other');
   const row=await request(app,'POST',root+'/rows',token,{values:{[field.id]:[1]}},201);
   const path=root+'/rows/'+row.id+'/cells/'+field.id;
   const saved=await request(app,'GET',path,token);

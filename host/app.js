@@ -4,7 +4,9 @@ import formbody from '@fastify/formbody';
 import swagger from '@fastify/swagger';
 import { readFileSync } from 'node:fs';
 import { authorize, bearerDigest, exchange, verifier } from './auth.js';
-import { obj, array, ref, id, name, subject, attrs, schemas, binding, pin, permission, cellParams } from './contract.js';
+import { obj, array, ref, id, name, attrs, schemas, binding, pin, cellParams } from './contract.js';
+import { approvalConfig } from './approval.js';
+import { requestSharing, sharingStatus, receiveDecision, applySharing } from './sharing.js';
 import { describeType } from './types/fields.js';
 import { cellRequest, changes } from './cells.js';
 import { references } from './ids.js';
@@ -21,6 +23,7 @@ export async function buildApp(config, store, types) {
   });
   if (types) app.decorate('types', types);
   const verify = verifier(config);
+  const approval = approvalConfig(config.approval);
   await app.register(cors, {
     origin: '*',
     credentials: false,
@@ -227,26 +230,24 @@ export async function buildApp(config, store, types) {
     obj({ grants: array(ref('Grant')) }),
     (r) => store.grants(r.principal, r.params.tableId)
   );
-  route(
-    'PUT',
-    t + '/grants',
-    'Grant read-only access to one subject',
-    manage,
-    { params, body: obj({ subject, permission }, ['subject']) },
-    200,
-    ref('Grant'),
-    (r) => store.grant(r.principal, r.params.tableId, r.body.subject, r.body.permission)
-  );
-  route(
-    'DELETE',
-    t + '/grants/:grantId',
-    'Revoke a direct grant',
-    manage,
-    { params: obj({ tableId: id, grantId: id }) },
-    204,
-    { type: 'null' },
-    (r) => store.revoke(r.principal, r.params.tableId, r.params.grantId)
-  );
+  const sharing = t + '/sharing-requests';
+  const request = sharing + '/:requestId';
+  const target = { params:obj({ tableId:id, requestId:id }), querystring:obj({}) };
+  route('POST', sharing, 'Request approval for an exact set of grants or revocations', manage,
+    { params, querystring:obj({}), body:ref('SharingRequest') }, 201, obj({ id, approvalUrl:{type:'string'} }),
+    r => requestSharing(store, approval, r.principal, r.params.tableId, r.body));
+  route('GET', request, 'Check the decision from the initiating session', manage,
+    target, 200, ref('SharingStatus'), r => sharingStatus(store, r.principal, r.params));
+  route('POST', request + '/apply', 'Apply the entire approved request once', manage,
+    { ...target, body:obj({}) }, 200, ref('SharingStatus'),
+    r => applySharing(store, approval, r.principal, r.params));
+  route('POST', '/v1/sharing-decisions', 'Receive a signed decision through the browser', null,
+    { consumes:['application/x-www-form-urlencoded','application/json'],
+      body:obj({ receipt:{type:'string',minLength:1,maxLength:8192} }) },
+    200, { type:'string' }, async r => {
+      const result = await receiveDecision(store,approval,r.body.receipt);
+      return result === 'approved' ? 'Approved. Return to your app to finish.' : 'Cancelled. Access is unchanged.';
+    });
   route(
     'GET',
     '/v1/workspace/export',

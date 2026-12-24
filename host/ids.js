@@ -13,7 +13,7 @@ export function uuid(value) {
 
 export function references(record) {
   if (record && typeof record === 'object') {
-    for (const key of ['tableId','rowId','fieldId','grantId','proposalId']) {
+    for (const key of ['tableId','rowId','fieldId','grantId','proposalId','requestId']) {
       if (Object.hasOwn(record,key)) record[key] = uuid(record[key]);
     }
   }
