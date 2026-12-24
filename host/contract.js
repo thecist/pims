@@ -1,4 +1,4 @@
-import { textType, defaultView } from './model.js';
+import { defaultView } from './model.js';
 
 export const obj = (properties, required = Object.keys(properties)) => ({
   type: 'object',
@@ -33,7 +33,7 @@ export const cellParams = obj({ tableId: id, rowId: id, fieldId: id });
 export const schemas = {
   Error: obj({ error: str, error_description: str }),
   Workspace: obj({ id, name }),
-  TypeRef: { anyOf: [obj({ id: exact(textType.id), version: exact(textType.version) }), binding] },
+  TypeRef: binding,
   Field: obj({ ...fields, valueSchema: attrs }, Object.keys(fields)),
   Installation: obj({ ...pin.properties, apiVersion: str, name: str, settingsSchema: attrs,
     mergeFormat: { type:'string',enum:['pims.resolutions.v1','pims.resolutions.v2'] },
@@ -72,7 +72,7 @@ export const schemas = {
     })
   }),
   Values: { type: 'object', additionalProperties: true,
-    description: 'Field IDs map to JSON values. An absent key is empty. Use a cell proposal to change a typed value.' },
+    description: 'Field IDs map to JSON values. An absent key is empty. Use a cell proposal to change a value.' },
   Row: obj({ id, values: ref('Values') }),
   Grant: {
     ...obj({ id, issuer: str, subject, permission }),

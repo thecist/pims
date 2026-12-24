@@ -1,6 +1,6 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { conflict, forbidden, hidden, invalid } from './errors.js';
-import { empty, present, interpret, reconcile, resolution, materialize,
+import { describeBinding, empty, present, interpret, reconcile, resolution, materialize,
   usesResolutionList, canAutoApprove, resolutionReceipt, storedSubmission, returnedSubmission } from './types/fields.js';
 import { references, receiptIds, cellValues } from './ids.js';
 import { atVersion, expand, rowState, saveVersion } from './history.js';
@@ -40,12 +40,13 @@ export async function initializeRow(db, rowId, fields, values) {
   }
 }
 
-async function loadCell(db, {tableId, rowId, fieldId}, requested) {
+async function loadCell(db, types, {tableId, rowId, fieldId}, requested) {
   const result = await db.query(
     `SELECT f.type_ref, r.cells FROM pims_fields f JOIN pims_rows r ON r.table_id=f.table_id
      WHERE f.table_id=$1 AND r.id=$2 AND f.id=$3`, [tableId, rowId, fieldId]);
   if (!result.rowCount) throw hidden();
   const { type_ref: binding, cells } = result.rows[0];
+  describeBinding(types, binding);
   if (requested !== undefined) return atVersion(db,rowId,fieldId,Number(requested));
   const entries = await db.query(
     'SELECT version,transition FROM pims_cell_versions WHERE row_id=$1 AND field_id=$2 ORDER BY version',
@@ -93,11 +94,10 @@ export function cellRequest(store, types, session, ids, operation, request) {
   return store.transaction(async db => {
     const { access } = await store.table(db, session, tableId, false, !read);
     if (!read && !owner(access)) throw forbidden();
-    if (operation === 'version') return loadCell(db,ids,ids.version);
-    const cell = await loadCell(db, ids);
+    if (operation === 'version') return loadCell(db,types,ids,ids.version);
+    const cell = await loadCell(db, types, ids);
     const { binding, history, state, version } = cell;
     const view = proposal => receipt(types,binding,proposal);
-    if (!read && !binding.pin) throw invalid('Use PATCH to change built-in text.');
     const restore = p => ({ ...receiptIds(p), submission: materialize(types,binding,history,p.submission) });
     const preview = p => reconcile(types, binding, p.submission, history);
     if (read) {

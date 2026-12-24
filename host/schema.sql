@@ -135,17 +135,5 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Ambiguous field IDs in a stored row. No migration was applied.';
   END IF;
-
-  -- Also cover mixed-case text keys missed by an earlier format 3 upgrade.
-  -- Never reset a canonical format 3 cell or infer earlier values.
-  INSERT INTO pims_cell_versions(row_id,field_id,version,transition)
-    SELECT r.id, f.id, 1, jsonb_build_object('kind','baseline','effectiveEdits','[]'::jsonb,
-      'state',jsonb_build_object('present',true,'value',r.cells->c.key))
-    FROM pims_rows r CROSS JOIN LATERAL jsonb_object_keys(r.cells) AS c(key)
-    JOIN pims_fields f ON f.table_id=r.table_id
-      AND f.id::text=regexp_replace(lower(c.key), '^urn:uuid:', '')
-    WHERE f.type_ref->>'id'='pims.text'
-      AND (prior IN (1,2) OR (prior=3 AND c.key<>f.id::text))
-      AND NOT EXISTS (SELECT 1 FROM pims_cell_versions WHERE row_id=r.id AND field_id=f.id);
 END
 $migration$;

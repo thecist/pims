@@ -80,17 +80,3 @@ export async function atVersion(db, rowId, fieldId, version) {
   if (rows.at(-1)?.version !== version) throw hidden();
   return expand(rows,rows[0].version).at(-1);
 }
-
-// A text PATCH used to overwrite the cell without a record. Bootstrap only
-// marks the last observed value. It cannot infer any earlier value or author.
-export async function recordText(db, rowId, fieldId, before, value) {
-  if (before.present && before.value === value) return;
-  const {rows} = await db.query(
-    'SELECT max(version) AS head FROM pims_cell_versions WHERE row_id=$1 AND field_id=$2',
-    [rowId,fieldId]);
-  const version = rows[0].head ?? 0;
-  const prior = version ? (await atVersion(db,rowId,fieldId,version)).state : empty;
-  if (!equal(prior,before)) throw conflict('Text history does not match the row.');
-  await saveVersion(db,rowId,fieldId,version+1,prior,
-    { kind: before.present ? 'text' : 'initialize', state: present(value), effectiveEdits: [] });
-}

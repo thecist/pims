@@ -3,7 +3,7 @@ import { invalid } from './errors.js';
 import { expand, rowState, saveVersion } from './history.js';
 import { tableIds } from './ids.js';
 import { empty, interpret, reconcile, replay, legacyConflict, resolution, resolutionReceipt, storedSubmission,
-  usesResolutionList, validate, validText } from './types/fields.js';
+  usesResolutionList, validate } from './types/fields.js';
 
 export const manifestFormat = 'pims.workspace.v3';
 
@@ -61,16 +61,9 @@ function checkProposalEvents(table) {
   check(table.changes.length === table.changeCount);
   const pending = new Map();
   const heads = new Map();
-  const rowEvents = new Map();
-  const text = new Set(table.fields.filter(f => !f.typeRef.pin).map(f => f.id));
+  const missingRows = new Set(table.rows.map(row => row.id));
   for (const row of table.rows) {
     for (const cell of row.histories) {
-      // One row PATCH can change several text fields. Unrecorded edits
-      // predating a legacy baseline have no corresponding events.
-      if (text.has(cell.fieldId)) {
-        const baseline = cell.entries[0]?.transition.kind === 'baseline' ? 1 : 0;
-        rowEvents.set(row.id, Math.max(rowEvents.get(row.id) ?? 0,cell.version-baseline));
-      }
       if (!cell.proposals.length) continue;
       const key = row.id + '/' + cell.fieldId;
       const first = cell.entries[0]?.transition;
@@ -91,7 +84,7 @@ function checkProposalEvents(table) {
       if (kind === 'cell') committed = event;
       else if (kind === 'row' || kind === 'deleted') {
         check(typeof rowId === 'string' && equal(event,{kind,rowId}));
-        if (kind === 'row' && rowEvents.has(rowId)) rowEvents.set(rowId,rowEvents.get(rowId)-1);
+        if (kind === 'row') missingRows.delete(rowId);
       } else if (kind === 'field') check(typeof fieldId === 'string' && equal(event,{kind,fieldId}));
       else check(equal(event,{kind:'permissions'}));
       continue;
@@ -120,13 +113,13 @@ function checkProposalEvents(table) {
     pending.delete(id);
   }
   check(!committed && pending.size === 0);
-  for (const missing of rowEvents.values()) check(missing <= 0);
+  check(missingRows.size === 0);
 }
 
 function checkReceipt(types, binding, history, receipt, previous) {
   const {proposalId,revision,author,submission,decision} = receipt;
   const {request,kind,edits} = submission;
-  check(binding.pin && request.proposalId === proposalId && request.revision === revision &&
+  check(request.proposalId === proposalId && request.revision === revision &&
     revision === (previous?.revision ?? 0)+1 && request.baseVersion <= history.length);
   if (previous) check(equal(previous.author,author) &&
     ['return','partial','superseded'].includes(previous.decision?.outcome));
@@ -188,7 +181,7 @@ function checkReceipt(types, binding, history, receipt, previous) {
   check(equal(selected.candidate,change.state) && equal(selected.effectiveEdits,change.effectiveEdits));
 }
 
-export function validateCell(types, binding, cell, current) {
+function validateCell(types, binding, cell, current) {
   check(cell.entries.length === cell.version);
   const history = expand(cell.entries);
   check(equal(history.at(-1)?.state ?? empty,current));
@@ -212,20 +205,15 @@ export function validateCell(types, binding, cell, current) {
       check(receipt.proposalId === proposalId && receipt.revision === revision);
     } else {
       check(proposalId === undefined && revision === undefined &&
-        (!binding.pin || (version === 1 && kind === 'initialize')));
+        version === 1 && kind === 'initialize');
     }
-    if (binding.pin) {
-      if (state.present) validate(types,binding,state.value);
-      if (kind === 'edit') {
-        check(prior.present && state.present &&
-          equal(replay(types,binding,prior.value,effectiveEdits),state.value));
-      } else {
-        check(!effectiveEdits.length && (kind === 'initialize' ? !prior.present && state.present :
-          kind === 'clear' && prior.present && !state.present));
-      }
+    if (state.present) validate(types,binding,state.value);
+    if (kind === 'edit') {
+      check(prior.present && state.present &&
+        equal(replay(types,binding,prior.value,effectiveEdits),state.value));
     } else {
-      check(state.present && validText(state.value) &&
-        !effectiveEdits.length && (version === 1 ? ['baseline','initialize'].includes(kind) : kind === 'text'));
+      check(!effectiveEdits.length && (kind === 'initialize' ? !prior.present && state.present :
+        kind === 'clear' && prior.present && !state.present));
     }
     prior = state;
   }

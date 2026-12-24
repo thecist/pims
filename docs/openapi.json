@@ -51,110 +51,84 @@
         "additionalProperties": false
       },
       "TypeRef": {
-        "anyOf": [
-          {
+        "type": "object",
+        "properties": {
+          "pin": {
             "type": "object",
             "properties": {
               "id": {
                 "type": "string",
-                "enum": [
-                  "pims.text"
-                ]
+                "pattern": "^sha256:[0-9a-f]{64}$"
               },
               "version": {
+                "type": "string"
+              },
+              "digest": {
                 "type": "string",
-                "enum": [
-                  "1.0.0"
-                ]
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              "manifestDigest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
               }
             },
             "required": [
               "id",
-              "version"
+              "version",
+              "digest",
+              "manifestDigest"
             ],
             "additionalProperties": false
           },
-          {
+          "settings": {
             "type": "object",
-            "properties": {
-              "pin": {
+            "additionalProperties": true
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "automatic",
+                  "allowPartial"
+                ]
+              },
+              {
                 "type": "object",
                 "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^sha256:[0-9a-f]{64}$"
-                  },
-                  "version": {
-                    "type": "string"
-                  },
-                  "digest": {
-                    "type": "string",
-                    "pattern": "^sha256:[0-9a-f]{64}$"
-                  },
-                  "manifestDigest": {
-                    "type": "string",
-                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  "automatic": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "Apply",
+                        "Partial",
+                        "Return"
+                      ]
+                    },
+                    "uniqueItems": true,
+                    "maxItems": 3
                   }
                 },
                 "required": [
-                  "id",
-                  "version",
-                  "digest",
-                  "manifestDigest"
+                  "automatic"
                 ],
                 "additionalProperties": false
-              },
-              "settings": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "approval": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "enum": [
-                      "manual",
-                      "automatic",
-                      "allowPartial"
-                    ]
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "automatic": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "enum": [
-                            "Apply",
-                            "Partial",
-                            "Return"
-                          ]
-                        },
-                        "uniqueItems": true,
-                        "maxItems": 3
-                      }
-                    },
-                    "required": [
-                      "automatic"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
               }
-            },
-            "required": [
-              "pin",
-              "settings",
-              "required",
-              "approval"
-            ],
-            "additionalProperties": false
+            ]
           }
-        ]
+        },
+        "required": [
+          "pin",
+          "settings",
+          "required",
+          "approval"
+        ],
+        "additionalProperties": false
       },
       "Field": {
         "type": "object",
@@ -543,7 +517,7 @@
       "Values": {
         "type": "object",
         "additionalProperties": true,
-        "description": "Field IDs map to JSON values. An absent key is empty. Use a cell proposal to change a typed value."
+        "description": "Field IDs map to JSON values. An absent key is empty. Use a cell proposal to change a value."
       },
       "Row": {
         "type": "object",
@@ -1972,73 +1946,6 @@
         ],
         "responses": {
           "201": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Row"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/tables/{tableId}/rows/{rowId}": {
-      "patch": {
-        "summary": "Update the supplied cells of a row",
-        "description": "Requires tables:write and current resource permission.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "values": {
-                    "$ref": "#/components/schemas/Values"
-                  }
-                },
-                "required": [
-                  "values"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "in": "path",
-            "name": "tableId",
-            "required": true
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "in": "path",
-            "name": "rowId",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
             "description": "Default Response",
             "content": {
               "application/json": {

@@ -26,14 +26,15 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
   assert.deepEqual(spec.paths['/v1/session'].delete.security, [{ session: [] }]);
   assert.equal((await app.inject({ method: 'DELETE', url: '/v1/session' })).statusCode, 401);
   assert.ok(token.requestBody.content['application/x-www-form-urlencoded']);
-  assert.ok(spec.paths['/v1/tables/{tableId}/rows/{rowId}'].patch);
+  assert.equal(spec.paths['/v1/tables/{tableId}/rows/{rowId}']?.patch, undefined);
   assert.ok(spec.components.schemas.Manifest);
   const field = spec.paths['/v1/tables/{tableId}/fields'].post
     .requestBody.content['application/json'].schema;
   assert.deepEqual(field.required,['name','binding'],'FIELD-02 requires an explicit field binding');
   assert.deepEqual(field.properties.binding.required,['pin','settings','required','approval']);
+  assert.deepEqual(spec.components.schemas.TypeRef,field.properties.binding);
   for (const path of ['/v1/tables/{tableId}','/v1/tables/{tableId}/rows/{rowId}']) {
-    assert.equal(spec.paths[path].delete, undefined);
+    assert.equal(spec.paths[path]?.delete, undefined);
   }
   const decision = spec.components.schemas.Decision;
   assert.equal(decision.additionalProperties,false);
