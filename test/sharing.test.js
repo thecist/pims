@@ -194,3 +194,65 @@ test('AUTH-01/04 a missing approval service blocks changes without disabling ord
   await request(app,'POST',path+'/sharing-requests',owner,add(read('ada')),503);
   assert.deepEqual(await request(app,'GET',path+'/grants',owner),{grants:[]});
 });
+
+test('AUTH-03 session expiry during an authorized sharing transaction does not veto the commit', async t => {
+  const {app,store,root,owner,reader,changes} = await setup(t);
+  const p = await request(app,'POST',changes,owner,add(read('ada')),201);
+  await confirmSharing(app,p);
+  const check = store.table.bind(store);
+  t.mock.method(store,'table',async (db,session,...args)=>{
+    const table = await check(db,session,...args);
+    await db.query('UPDATE pims_sessions SET expires_at=clock_timestamp() WHERE digest=$1',[session.digest]);
+    return table;
+  },{times:1});
+  await request(app,'POST',changes+'/'+p.id+'/apply',owner,{});
+  await request(app,'GET',root+'/grants',owner,undefined,401);
+  assert.equal((await request(app,'GET',root,reader)).access,'read');
+});
+
+test('AUTH-05/07 altered links, expired recipients and stale revocation batches fail as a unit',async t=>{
+  const {app,store,owner,changes,root,snapshot} = await setup(t);
+  const pending = await request(app,'POST',changes,owner,add(read('ada'),read('jo')),201);
+  const {digest,...doc} = linkData(pending);
+  for (const different of [
+    { ...doc, entries:doc.entries.slice(1) },
+    { ...doc, action:'Revoke read access' },
+    { ...doc, resource:{...doc.resource,name:'Projects'} },
+    { ...doc, until:time(1200000) }
+  ]) {
+    const approvalUrl = new URL(pending.approvalUrl).origin+'/#'+Buffer.from(JSON.stringify(different)).toString('base64url');
+    await confirmSharing(app,{approvalUrl},'approve',403);
+  }
+  assert.equal((await request(app,'GET',changes+'/'+pending.id,owner)).status,'pending');
+  await confirmSharing(app,pending);
+  await request(app,'POST',changes+'/'+pending.id+'/apply',owner,{});
+  const {grants} = await request(app,'GET',root+'/grants',owner);
+  const revoke = await request(app,'POST',changes,owner,drop(...grants.map(g=>g.id)),201);
+  await confirmSharing(app,revoke);
+  await store.pool.query("UPDATE pims_grants SET expires_at=now()-interval '1 second' WHERE id=$1",[grants[1].id]);
+  const before = await snapshot();
+  await request(app,'POST',changes+'/'+revoke.id+'/apply',owner,{},409);
+  assert.deepEqual(await snapshot(),before);
+  assert.equal((await request(app,'GET',root+'/grants',owner)).grants[0].subject,'ada');
+});
+
+test('PORT-01 upgrade retains existing grants, sign-out removes only temporary requests',async t=>{
+  const {app,store,owner,reader,changes,root,table} = await setup(t);
+  const grant = randomUUID();
+  await store.pool.query('INSERT INTO pims_grants (id,table_id,issuer,subject) VALUES($1,$2,$3,$4)',
+    [grant,table.id,store.config.identity.issuer,'ada']);
+  await store.pool.query('DROP TABLE pims_sharing_requests; ALTER TABLE pims_grants DROP COLUMN expires_at; UPDATE pims_format SET version=3');
+  await assert.rejects(store.ready(), /Unsupported/);
+  await store.bootstrap('owner');
+  await store.bootstrap('owner');
+  await store.ready();
+  const before = await request(app,'GET',root+'/grants',owner);
+  assert.equal(before.grants[0].id,grant);
+  assert.equal(before.grants[0].expiresAt,null);
+  const p = await request(app,'POST',changes,owner,drop(grant),201);
+  await confirmSharing(app,p);
+  await request(app,'DELETE','/v1/session',owner,undefined,204);
+  assert.equal((await store.pool.query('SELECT * FROM pims_sharing_requests WHERE id=$1',[p.id])).rowCount,0);
+  assert.equal((await request(app,'GET',root,reader)).access,'read');
+  assert.deepEqual(await request(app,'GET',root+'/grants',await session(app,'owner')),before);
+});

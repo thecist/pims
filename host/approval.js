@@ -6,7 +6,7 @@ import { uuid } from './ids.js';
 function origin(value) {
   const url = new URL(value);
   if (value !== url.origin || (url.protocol !== 'https:' &&
-      !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
+      !(url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)))) {
     throw Error('Expected HTTPS origin or HTTP loopback.');
   }
   return value;

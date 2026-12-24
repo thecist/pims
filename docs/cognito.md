@@ -27,6 +27,8 @@ Check [API health](http://127.0.0.1:8081/healthz) and [API documentation](http:/
 
 ## Verify with the table renderer
 
+Set up [independent sharing approval](sharing.md) for the sharing steps below. Continue using the existing issuer and account. Grant and revoke each open the configured approval link. Confirm the action there and wait for the original tab to report the result.
+
 Follow [Cognito managed login in pims-renderers](https://github.com/thecist/pims-renderers/blob/main/table/README.md#cognito-managed-login) using the same pool, client and prefix. Use `http://127.0.0.1:8081` as the host and [open the renderer](http://127.0.0.1:4174/).
 
 1. Sign in as `owner`. Create Inventory and Projects. Share Inventory with the reader's verified subject ID and Projects with the other recipient's subject ID. Sign out.
