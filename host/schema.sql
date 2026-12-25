@@ -43,6 +43,20 @@ CREATE TABLE IF NOT EXISTS pims_rows (
 );
 CREATE INDEX IF NOT EXISTS pims_rows_by_table ON pims_rows (table_id, id);
 
+CREATE TABLE IF NOT EXISTS pims_groups (
+  id uuid PRIMARY KEY,
+  workspace_id uuid NOT NULL REFERENCES pims_workspaces,
+  name text NOT NULL,
+  UNIQUE (workspace_id, name)
+);
+CREATE TABLE IF NOT EXISTS pims_group_members (
+  group_id uuid NOT NULL REFERENCES pims_groups,
+  issuer text NOT NULL,
+  subject text NOT NULL,
+  PRIMARY KEY (group_id,issuer,subject)
+);
+CREATE INDEX IF NOT EXISTS pims_member_groups ON pims_group_members(issuer,subject,group_id);
+
 CREATE TABLE IF NOT EXISTS pims_grants (
   id uuid PRIMARY KEY,
   table_id uuid NOT NULL REFERENCES pims_tables(id),
@@ -154,5 +168,37 @@ BEGIN
 
   -- Older hosts do not enforce grant expiry or sharing approval.
   UPDATE pims_format SET version=4 WHERE singleton AND version=3;
+
+  IF prior <= 4 THEN
+    -- Keep the IDs and end times of existing read grants. A v4 receipt was
+    -- signed for a different contract and must never create a v5 rule.
+    UPDATE pims_sharing_requests SET status='stale' WHERE status IN ('pending','approved');
+    ALTER TABLE pims_sessions ADD COLUMN IF NOT EXISTS view_id uuid;
+    ALTER TABLE pims_grants
+      DROP CONSTRAINT IF EXISTS pims_grants_table_id_issuer_subject_key,
+      DROP CONSTRAINT IF EXISTS pims_grants_permission_check,
+      ALTER COLUMN table_id DROP NOT NULL,
+      ALTER COLUMN subject DROP NOT NULL,
+      ADD COLUMN IF NOT EXISTS group_id uuid REFERENCES pims_groups,
+      ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES pims_workspaces,
+      ADD COLUMN IF NOT EXISTS effect text NOT NULL DEFAULT 'allow' CHECK (effect IN ('allow','deny'));
+    UPDATE pims_grants SET permission='read:view' WHERE permission='read';
+    ALTER TABLE pims_grants
+      ALTER COLUMN permission SET DEFAULT 'read:view',
+      ADD CONSTRAINT pims_grants_permission_check CHECK (
+        permission IN ('read:view','write:view') AND num_nonnulls(workspace_id,table_id)=1
+        AND num_nonnulls(subject,group_id)=1
+      );
+    CREATE UNIQUE INDEX IF NOT EXISTS pims_table_rules ON pims_grants(table_id,issuer,subject,permission,effect);
+    CREATE UNIQUE INDEX IF NOT EXISTS pims_workspace_rules ON pims_grants(workspace_id,issuer,subject,permission,effect);
+    CREATE UNIQUE INDEX IF NOT EXISTS pims_table_group_rules ON pims_grants(table_id,issuer,group_id,permission,effect);
+    CREATE UNIQUE INDEX IF NOT EXISTS pims_workspace_group_rules ON pims_grants(workspace_id,issuer,group_id,permission,effect);
+    ALTER TABLE pims_sharing_requests
+      ALTER COLUMN table_id DROP NOT NULL,
+      ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES pims_workspaces,
+      DROP CONSTRAINT IF EXISTS pims_request_target,
+      ADD CONSTRAINT pims_request_target CHECK (num_nonnulls(workspace_id,table_id)=1);
+    UPDATE pims_format SET version=5 WHERE singleton;
+  END IF;
 END
 $migration$;

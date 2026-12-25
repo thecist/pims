@@ -552,10 +552,22 @@
             "maxLength": 255,
             "pattern": "\\S"
           },
+          "groupId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "permission": {
             "type": "string",
             "enum": [
-              "read"
+              "read:view",
+              "write:view"
+            ]
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
             ]
           },
           "expiresAt": {
@@ -573,12 +585,42 @@
         "required": [
           "id",
           "issuer",
-          "subject",
           "permission",
+          "effect",
           "expiresAt"
         ],
         "additionalProperties": false,
-        "description": "Direct read-only access for one subject."
+        "description": "One rule for a subject or a manual group. Any matching active deny takes precedence."
+      },
+      "Group": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "\\S"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "\\S"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "members"
+        ],
+        "additionalProperties": false
       },
       "SharingRequest": {
         "description": "useBefore is the latest application time, or null for session end. Each expiresAt is the end of access, or null until revoked. Use UTC ISO timestamps with milliseconds.",
@@ -595,38 +637,126 @@
               "grants": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "subject": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 255,
-                      "pattern": "\\S"
-                    },
-                    "permission": {
-                      "type": "string",
-                      "enum": [
-                        "read"
-                      ]
-                    },
-                    "expiresAt": {
-                      "anyOf": [
-                        {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
                           "type": "string",
-                          "format": "date-time"
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "\\S"
                         },
-                        {
-                          "type": "null"
+                        "permission": {
+                          "type": "string",
+                          "enum": [
+                            "read:view",
+                            "write:view"
+                          ]
+                        },
+                        "effect": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "deny"
+                          ]
+                        },
+                        "expiresAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
-                      ]
+                      },
+                      "required": [
+                        "subject",
+                        "permission",
+                        "effect",
+                        "expiresAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "groupId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "permission": {
+                          "type": "string",
+                          "enum": [
+                            "read:view",
+                            "write:view"
+                          ]
+                        },
+                        "effect": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "deny"
+                          ]
+                        },
+                        "expiresAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "groupId",
+                        "permission",
+                        "effect",
+                        "expiresAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "\\S"
+                        },
+                        "permission": {
+                          "type": "string",
+                          "enum": [
+                            "read"
+                          ]
+                        },
+                        "expiresAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "subject",
+                        "permission",
+                        "expiresAt"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "subject",
-                    "permission",
-                    "expiresAt"
-                  ],
-                  "additionalProperties": false
+                  ]
                 },
                 "minItems": 1
               },
@@ -687,6 +817,102 @@
           }
         ]
       },
+      "WorkspaceRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SharingRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "createGroup"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160,
+                "pattern": "\\S"
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "\\S"
+                }
+              },
+              "useBefore": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "name",
+              "members",
+              "useBefore"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "addMembers",
+                  "removeMembers"
+                ]
+              },
+              "groupId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "\\S"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "useBefore": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "groupId",
+              "members",
+              "useBefore"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
       "SharingStatus": {
         "type": "object",
         "properties": {
@@ -729,6 +955,7 @@
             "type": "string",
             "enum": [
               "read",
+              "write",
               "owner"
             ]
           }
@@ -737,6 +964,45 @@
           "id",
           "name",
           "access"
+        ],
+        "additionalProperties": false
+      },
+      "AccessibleView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tableId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "\\S"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write",
+              "owner"
+            ]
+          },
+          "definition": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "id",
+          "tableId",
+          "name",
+          "access",
+          "definition"
         ],
         "additionalProperties": false
       },
@@ -757,6 +1023,7 @@
             "type": "string",
             "enum": [
               "read",
+              "write",
               "owner"
             ]
           },
@@ -1070,12 +1337,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "description": "Space-separated operation scopes: tables:read, tables:write, grants:manage. Defaults to tables:read. Resource permissions are checked separately."
+            "description": "Space-separated read:view (default), write:view (includes read) and manage:grants. Current rules are checked independently. A table is a view."
           },
           "resource": {
             "type": "string",
-            "pattern": "^urn:pims:table:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
-            "description": "Restricts the session to one table. Use urn:pims:table:<uuid>."
+            "pattern": "^urn:pims:(view|table):[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+            "description": "Restrict to one view or its table using urn:pims:view:<uuid> or urn:pims:table:<uuid>."
           }
         },
         "required": [
@@ -1132,7 +1399,7 @@
     "/v1/types": {
       "get": {
         "summary": "List the verified releases and their settings schemas",
-        "description": "Requires tables:read and current resource permission.",
+        "description": "Requires read:view and current resource permission.",
         "responses": {
           "200": {
             "description": "Default Response",
@@ -1172,7 +1439,7 @@
     "/v1/types/describe": {
       "post": {
         "summary": "Describe a configured API 2 value",
-        "description": "Requires tables:read and current resource permission.",
+        "description": "Requires read:view and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1258,7 +1525,7 @@
     "/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}": {
       "get": {
         "summary": "Read the cell history and visible proposal revisions",
-        "description": "Requires tables:read and current resource permission.",
+        "description": "Requires read:view and current resource permission.",
         "parameters": [
           {
             "schema": {
@@ -1315,7 +1582,7 @@
     "/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}/versions/{version}": {
       "get": {
         "summary": "Read one committed cell version from a checkpoint",
-        "description": "Requires tables:read and current resource permission.",
+        "description": "Requires read:view and current resource permission.",
         "parameters": [
           {
             "schema": {
@@ -1382,7 +1649,7 @@
     "/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}/proposals": {
       "post": {
         "summary": "Submit an exact revision against a cell version",
-        "description": "Requires tables:write and current resource permission.",
+        "description": "Requires write:view and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1449,7 +1716,7 @@
     "/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}/decisions": {
       "post": {
         "summary": "Decide or withdraw an exact revision at a known head",
-        "description": "Requires tables:write and current resource permission.",
+        "description": "Requires write:view and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1516,7 +1783,7 @@
     "/v1/tables/{tableId}/changes": {
       "get": {
         "summary": "Catch up on authorized table changes using an independent cursor",
-        "description": "Requires tables:read and current resource permission.",
+        "description": "Requires read:view and current resource permission.",
         "parameters": [
           {
             "schema": {
@@ -1651,7 +1918,7 @@
     "/v1/tables": {
       "get": {
         "summary": "List only tables visible to this session",
-        "description": "Requires tables:read and current resource permission.",
+        "description": "Requires read:view and current resource permission.",
         "responses": {
           "200": {
             "description": "Default Response",
@@ -1700,7 +1967,7 @@
       },
       "post": {
         "summary": "Create a logical table and its default view",
-        "description": "Requires tables:write and current resource permission.",
+        "description": "Requires write:view and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1750,7 +2017,7 @@
     "/v1/tables/{tableId}": {
       "get": {
         "summary": "Read table, field and view definitions",
-        "description": "Requires tables:read and current resource permission.",
+        "description": "Requires read:view and current resource permission.",
         "parameters": [
           {
             "schema": {
@@ -1789,7 +2056,7 @@
     "/v1/tables/{tableId}/fields": {
       "post": {
         "summary": "Add a field bound to an exact installed API 2 release",
-        "description": "Requires tables:write and current resource permission.",
+        "description": "Requires write:view and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1935,7 +2202,7 @@
     "/v1/tables/{tableId}/fields/{fieldId}": {
       "patch": {
         "summary": "Rename a field or replace its attributes",
-        "description": "Requires tables:write and current resource permission.",
+        "description": "Requires write:view and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2008,7 +2275,7 @@
     "/v1/tables/{tableId}/rows": {
       "get": {
         "summary": "Read the rows of a table",
-        "description": "Requires tables:read and current resource permission.",
+        "description": "Requires read:view and current resource permission.",
         "parameters": [
           {
             "schema": {
@@ -2057,7 +2324,7 @@
       },
       "post": {
         "summary": "Add a row keyed by stable field IDs",
-        "description": "Requires tables:write and current resource permission.",
+        "description": "Requires write:view and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2112,10 +2379,129 @@
         }
       }
     },
+    "/v1/views": {
+      "get": {
+        "summary": "List visible views",
+        "description": "Requires read:view and current resource permission.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "views": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AccessibleView"
+                      }
+                    }
+                  },
+                  "required": [
+                    "views"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/views/{viewId}": {
+      "get": {
+        "summary": "Read one view and its table address",
+        "description": "Requires read:view and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "viewId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessibleView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/groups": {
+      "get": {
+        "summary": "List manual groups in the owned workspace",
+        "description": "Requires manage:grants and current resource permission.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Group"
+                      }
+                    }
+                  },
+                  "required": [
+                    "groups"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/tables/{tableId}/grants": {
       "get": {
-        "summary": "List the direct read grants on this table",
-        "description": "Requires grants:manage and current resource permission.",
+        "summary": "List rules set directly here",
+        "description": "Requires manage:grants and current resource permission.",
         "parameters": [
           {
             "schema": {
@@ -2165,8 +2551,8 @@
     },
     "/v1/tables/{tableId}/sharing-requests": {
       "post": {
-        "summary": "Request approval for an exact set of grants or revocations",
-        "description": "Requires grants:manage and current resource permission.",
+        "summary": "Request independent approval for one exact change",
+        "description": "Requires manage:grants and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2229,7 +2615,7 @@
     "/v1/tables/{tableId}/sharing-requests/{requestId}": {
       "get": {
         "summary": "Check the decision from the initiating session",
-        "description": "Requires grants:manage and current resource permission.",
+        "description": "Requires manage:grants and current resource permission.",
         "parameters": [
           {
             "schema": {
@@ -2277,7 +2663,7 @@
     "/v1/tables/{tableId}/sharing-requests/{requestId}/apply": {
       "post": {
         "summary": "Apply the entire approved request once",
-        "description": "Requires grants:manage and current resource permission.",
+        "description": "Requires manage:grants and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2301,6 +2687,412 @@
             "name": "tableId",
             "required": true
           },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "requestId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/views/{viewId}/grants": {
+      "get": {
+        "summary": "List rules set directly here",
+        "description": "Requires manage:grants and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "viewId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "grants": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Grant"
+                      }
+                    }
+                  },
+                  "required": [
+                    "grants"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/views/{viewId}/sharing-requests": {
+      "post": {
+        "summary": "Request independent approval for one exact change",
+        "description": "Requires manage:grants and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharingRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "viewId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "approvalUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "approvalUrl"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/views/{viewId}/sharing-requests/{requestId}": {
+      "get": {
+        "summary": "Check the decision from the initiating session",
+        "description": "Requires manage:grants and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "viewId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "requestId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/views/{viewId}/sharing-requests/{requestId}/apply": {
+      "post": {
+        "summary": "Apply the entire approved request once",
+        "description": "Requires manage:grants and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "viewId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "requestId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/grants": {
+      "get": {
+        "summary": "List rules set directly here",
+        "description": "Requires manage:grants and current resource permission.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "grants": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Grant"
+                      }
+                    }
+                  },
+                  "required": [
+                    "grants"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/sharing-requests": {
+      "post": {
+        "summary": "Request independent approval for one exact change",
+        "description": "Requires manage:grants and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "approvalUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "approvalUrl"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/sharing-requests/{requestId}": {
+      "get": {
+        "summary": "Check the decision from the initiating session",
+        "description": "Requires manage:grants and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "requestId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/sharing-requests/{requestId}/apply": {
+      "post": {
+        "summary": "Apply the entire approved request once",
+        "description": "Requires manage:grants and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
           {
             "schema": {
               "type": "string",
@@ -2404,7 +3196,7 @@
     "/v1/workspace/export": {
       "get": {
         "summary": "Export definitions, version histories and proposal records as an owner",
-        "description": "Requires tables:read and current resource permission.",
+        "description": "Requires read:view and current resource permission.",
         "responses": {
           "200": {
             "description": "Default Response",
@@ -2432,7 +3224,7 @@
     "/v1/workspace/import": {
       "post": {
         "summary": "Import into an empty, already owned workspace with the same ID",
-        "description": "Requires tables:write and current resource permission.",
+        "description": "Requires write:view and current resource permission.",
         "requestBody": {
           "required": true,
           "content": {

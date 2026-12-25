@@ -48,7 +48,7 @@ The [host installation guide](host/README.md#install-and-recover-data-types) cov
 
 See [typed fields and review](docs/typed-cells.md) for the first API 2 path and its open decisions. Keep earlier release archives intact. Run only the signed 2.0.0 data type interface. Package versions, the HTTP namespace, storage formats and CLI tooling protocol are independent. Preserve original interpreted edits, decisions and effective edits separately. A stale proposal commits against the current head. Only use diff to realize the exact proposed value deliberately selected during conflict resolution. Never accept a custom decision target. Keep absence distinct from JSON null and change cursors independent from cell versions. Test the host with `npm test` and `npm run test:postgres`, including the signed fixtures when available.
 
-See [decision checks](docs/review-checks.md) for the current executable safeguards. Owner permissions allow self-approval. Direct grants are read-only. Keep row and table deletion disabled pending a retention policy. Preserve complete cell history through all transfers.
+See [decision checks](docs/review-checks.md) for the current executable safeguards. A table is a view. ACCESS-07–09 supersede the read-only restriction for new grants. Check read:view and write:view on accounts and manual groups at both workspace and view level. The owner retains access. A matching deny wins for other recipients. Writers can add rows and submit edits. Keep field control, view creation, manual decisions and sharing with the owner. Preserve complete history and keep deletion disabled pending recovery design.
 
 ## Week 2 design context
 

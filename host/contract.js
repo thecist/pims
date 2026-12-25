@@ -14,8 +14,17 @@ export const subject = { type: 'string', minLength: 1, maxLength: 255, pattern: 
 export const attrs = { type: 'object', additionalProperties: true };
 const str = { type: 'string' };
 const exact = (value) => ({ type: 'string', enum: [value] });
-export const permission = exact('read');
+export const permission = { type:'string', enum:['read:view','write:view'] };
+const effect = { type:'string', enum:['allow','deny'] };
 const deadline = { anyOf: [{ type:'string', format:'date-time' }, { type:'null' }] };
+const rule = {permission, effect, expiresAt:deadline};
+const recipient = {oneOf:[
+  obj({subject,...rule}), obj({groupId:id,...rule}),
+  // Compatibility with the original single-action read request.
+  obj({subject, permission:exact('read'), expiresAt:deadline})
+]};
+const members = {...array(subject),minItems:1,uniqueItems:true};
+const access = {type:'string', enum:['read','write','owner']};
 const digest = { type: 'string', pattern: '^sha256:[0-9a-f]{64}$' };
 export const pin = obj({ id: digest, version: str, digest, manifestDigest: digest });
 export const binding = obj({
@@ -75,23 +84,28 @@ export const schemas = {
   Values: { type: 'object', additionalProperties: true,
     description: 'Field IDs map to JSON values. An absent key is empty. Use a cell proposal to change a value.' },
   Row: obj({ id, values: ref('Values') }),
-  Grant: {
-    ...obj({ id, issuer: str, subject, permission, expiresAt: deadline }),
-    description: 'Direct read-only access for one subject.'
-  },
+  Grant: { ...obj({id, issuer:str, subject, groupId:id, ...rule},['id','issuer','permission','effect','expiresAt']),
+    description: 'One rule for a subject or a manual group. Any matching active deny takes precedence.' },
+  Group: obj({id,name,members:array(subject)}),
   SharingRequest: {
     description: 'useBefore is the latest application time, or null for session end. Each expiresAt is the end of access, or null until revoked. Use UTC ISO timestamps with milliseconds.',
     oneOf: [
-      obj({action:exact('grant'), grants:{...array(obj({ subject, permission, expiresAt:deadline })),minItems:1}, useBefore:deadline}),
+      obj({action:exact('grant'), grants:{...array(recipient),minItems:1}, useBefore:deadline}),
       obj({action:exact('revoke'), grantIds:{...array(id),minItems:1}, useBefore:deadline})
     ]
   },
+  WorkspaceRequest: {oneOf:[
+    ref('SharingRequest'),
+    obj({action:exact('createGroup'),name,members:array(subject),useBefore:deadline}),
+    obj({action:{type:'string',enum:['addMembers','removeMembers']},groupId:id,members,useBefore:deadline})
+  ]},
   SharingStatus: obj({id, status:{type:'string',enum:['pending','approved','cancelled','expired','applied','stale']}}),
-  TableSummary: obj({ id, name, access: { type: 'string', enum: ['read', 'owner'] } }),
+  TableSummary: obj({ id, name, access }),
+  AccessibleView: obj({id,tableId:id,name,access,definition:attrs}),
   Table: obj({
     id,
     name,
-    access: { type: 'string', enum: ['read', 'owner'] },
+    access,
     fields: array(ref('Field')),
     views: array(ref('View'))
   }),
@@ -132,12 +146,12 @@ export const schemas = {
       },
       scope: {
         type: 'string', minLength: 1, maxLength: 256,
-        description: 'Space-separated operation scopes: tables:read, tables:write, grants:manage. Defaults to tables:read. Resource permissions are checked separately.'
+        description: 'Space-separated read:view (default), write:view (includes read) and manage:grants. Current rules are checked independently. A table is a view.'
       },
       resource: {
         type: 'string',
-        pattern: '^urn:pims:table:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
-        description: 'Restricts the session to one table. Use urn:pims:table:<uuid>.'
+        pattern: '^urn:pims:(view|table):[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+        description: 'Restrict to one view or its table using urn:pims:view:<uuid> or urn:pims:table:<uuid>.'
       }
     },
     ['grant_type', 'subject_token_type', 'subject_token']

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
+import { hasScope } from './auth.js';
 import { conflict, forbidden, hidden, invalid, unauthenticated } from './errors.js';
 import { defaultView } from './model.js';
 import { describeBinding, validateRow } from './types/fields.js';
@@ -10,14 +11,26 @@ import { exportHistory, importHistory, manifestFormat } from './portable.js';
 
 const ddl = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
-// Parameters 1–3 describe the workspace and external principal for this host.
+// A table is one view resource. All presentations and all data paths resolve
+// against this same set of live rules. No ranking by specificity or recency.
 const owner = '(w.id = $1 AND w.owner_issuer = $2 AND w.owner_subject = $3)';
-const shared = `EXISTS (SELECT 1 FROM pims_grants g WHERE g.table_id = t.id
-                  AND g.issuer = $2 AND g.subject = $3 AND g.permission='read'
-                  AND (g.expires_at IS NULL OR g.expires_at > statement_timestamp()))`;
-const visibility = `SELECT t.id, t.name, CASE WHEN ${owner} THEN 'owner' ELSE 'read' END AS access
+const visibility = `SELECT t.id, t.name, CASE WHEN ${owner} THEN 'owner'
+    WHEN rights.can_write AND $6 THEN 'write' ELSE 'read' END AS access
   FROM pims_tables t JOIN pims_workspaces w ON w.id = t.workspace_id
-  WHERE (${owner} OR ${shared}) AND ($4::uuid IS NULL OR t.id = $4)`;
+  CROSS JOIN LATERAL (
+    SELECT bool_or(g.effect='allow') AS can_read,
+           bool_or(g.effect='deny' AND g.permission='read:view') AS deny_read,
+           bool_and(g.effect='allow') FILTER (WHERE g.permission='write:view') AS can_write
+    FROM pims_grants g
+    WHERE (g.table_id=t.id OR g.workspace_id=w.id) AND g.issuer=$2
+      AND (g.expires_at IS NULL OR g.expires_at > statement_timestamp())
+      AND (g.subject=$3 OR g.group_id IN (
+        SELECT m.group_id FROM pims_group_members m JOIN pims_groups a ON a.id=m.group_id
+        WHERE a.workspace_id=w.id AND m.issuer=$2 AND m.subject=$3))
+  ) rights
+  WHERE (${owner} OR (rights.can_read AND NOT rights.deny_read))
+    AND ($4::uuid IS NULL OR t.id=$4)
+    AND ($5::uuid IS NULL OR EXISTS (SELECT FROM pims_views v WHERE v.id=$5 AND v.table_id=t.id))`;
 
 async function fields(db, id) {
   return (
@@ -115,7 +128,7 @@ export class PostgresStore {
 
   async checkVersion(db) {
     const { rows } = await db.query('SELECT version FROM pims_format WHERE singleton');
-    if (rows[0]?.version !== 4) throw new Error('Unsupported PIMS storage format.');
+    if (rows[0]?.version !== 5) throw new Error('Unsupported PIMS storage format.');
   }
 
   async ready() {
@@ -131,15 +144,15 @@ export class PostgresStore {
     for (const { type_ref } of bindings.rows) describeBinding(this.types, type_ref);
   }
 
-  async newSession({ digest, issuer, subject, scopes, tableId, expires }) {
+  async newSession({ digest, issuer, subject, scopes, tableId, viewId, expires }) {
     const { workspaceId, identity } = this.config;
     await this.transaction(async (db) => {
       await db.query('DELETE FROM pims_sessions WHERE expires_at <= now()');
       await db.query(
         `INSERT INTO pims_sessions
-        (digest, workspace_id, audience, issuer, subject, scopes, table_id, expires_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [digest, workspaceId, identity.audience, issuer, subject, scopes, tableId, expires]
+        (digest, workspace_id, audience, issuer, subject, scopes, table_id, view_id, expires_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [digest, workspaceId, identity.audience, issuer, subject, scopes, tableId, viewId, expires]
       );
     });
   }
@@ -147,7 +160,7 @@ export class PostgresStore {
   async session(digest) {
     const { workspaceId, identity } = this.config;
     const result = await this.pool.query(
-      `SELECT digest, issuer, subject, scopes, table_id AS "tableId",
+      `SELECT digest, issuer, subject, scopes, table_id AS "tableId", view_id AS "viewId",
         expires_at AS "expiresAt", statement_timestamp() AS "checkedAt"
       FROM pims_sessions WHERE digest=$1 AND workspace_id=$2 AND issuer=$3 AND audience=$4
       AND expires_at > clock_timestamp()`,
@@ -172,7 +185,7 @@ export class PostgresStore {
   }
 
   async workspace(db, session, lock = false) {
-    if (session.tableId) return null;
+    if (session.tableId || session.viewId) return null;
     const result = await db.query(
       `SELECT id, name FROM pims_workspaces
       WHERE id=$1 AND owner_issuer=$2 AND owner_subject=$3` + (lock ? ' FOR UPDATE' : ''),
@@ -181,30 +194,45 @@ export class PostgresStore {
     return result.rows[0] ?? null;
   }
 
-  async table(db, session, id, write = false, lock = write) {
-    // A grant may be revoked while we wait. Check it in a fresh statement after the lock.
-    if (lock) await db.query('SELECT id FROM pims_tables WHERE id=$1 FOR UPDATE', [id]);
-    const result = await db.query(visibility + ' AND t.id=$5', [
-      ...this.principal(session),
-      session.tableId,
-      id
-    ]);
+  visibilityParams(session) {
+    // A stored proposal author has no session. Recheck their live grant only.
+    return [...this.principal(session),session.tableId,session.viewId,
+      !session.scopes || hasScope(session,'write:view')];
+  }
+
+  async table(db, session, id, requireOwner = false, lock = requireOwner) {
+    // All writes lock the home workspace first. Membership and workspace
+    // changes take its exclusive lock. Re-evaluate after waiting for either.
+    if (lock) {
+      await db.query(`SELECT id FROM pims_workspaces WHERE id=(
+        SELECT workspace_id FROM pims_tables WHERE id=$1) FOR SHARE`,[id]);
+      await db.query('SELECT id FROM pims_tables WHERE id=$1 FOR UPDATE', [id]);
+    }
+    const result = await db.query(visibility + ' AND t.id=$7', [...this.visibilityParams(session),id]);
     const table = result.rows[0];
     if (!table) throw hidden();
-    if (write && table.access !== 'owner') throw forbidden();
+    if (requireOwner && table.access !== 'owner') throw forbidden();
     return table;
   }
 
   async list(session) {
     return this.transaction(async (db) => {
       const tables = (
-        await db.query(visibility + ' ORDER BY t.name, t.id', [
-          ...this.principal(session),
-          session.tableId
-        ])
+        await db.query(visibility + ' ORDER BY t.name, t.id', this.visibilityParams(session))
       ).rows;
       return { workspace: await this.workspace(db, session), tables };
     }, ' ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  }
+
+  async listViews(session, id = null) {
+    const result = await this.pool.query(
+      `SELECT v.id, v.name, v.definition, a.id AS "tableId", a.access
+       FROM (${visibility}) a JOIN pims_views v ON v.table_id=a.id
+       WHERE ($5::uuid IS NULL OR v.id=$5) AND ($7::uuid IS NULL OR v.id=$7)
+       ORDER BY a.name,v.id`, [...this.visibilityParams(session),id]);
+    if (!id) return {views:result.rows};
+    if (!result.rowCount) throw hidden();
+    return result.rows[0];
   }
 
   async createTable(session, name) {
@@ -230,7 +258,8 @@ export class PostgresStore {
       for (const field of definitions) {
         field.valueSchema = describeBinding(this.types, field.typeRef);
       }
-      return { ...table, fields: definitions, views: await views(db, id) };
+      const visible = (await views(db,id)).filter(v => !session.viewId || v.id===session.viewId);
+      return { ...table, fields: definitions, views: visible };
     }, ' ISOLATION LEVEL REPEATABLE READ READ ONLY');
   }
 
@@ -284,7 +313,7 @@ export class PostgresStore {
 
   async addRow(session, id, values) {
     return this.transaction(async (db) => {
-      await this.table(db, session, id, true);
+      if ((await this.table(db, session, id, false, true)).access === 'read') throw forbidden();
       const definitions = await fields(db, id);
       values = cellValues(values);
       validateRow(this.types, definitions, values);
@@ -297,22 +326,6 @@ export class PostgresStore {
       await initializeRow(db, rowId, definitions, values);
       await record(db, id, { kind: 'row', rowId });
       return { id: rowId, values };
-    });
-  }
-
-  async grants(session, id) {
-    return this.transaction(async (db) => {
-      if ((await this.table(db, session, id)).access !== 'owner') throw forbidden();
-      return {
-        grants: (
-          await db.query(
-            `SELECT id, issuer, subject, permission, expires_at AS "expiresAt"
-             FROM pims_grants WHERE table_id=$1
-             AND (expires_at IS NULL OR expires_at > statement_timestamp()) ORDER BY subject`,
-            [id]
-          )
-        ).rows
-      };
     });
   }
 

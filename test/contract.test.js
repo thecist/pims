@@ -41,7 +41,13 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
   assert.equal(decision.properties.target,undefined);
   assert.deepEqual(decision.properties.action.enum,
     ['approve','choose','keep','acceptProposed','return','reject','withdraw']);
-  assert.deepEqual(spec.components.schemas.Grant.properties.permission.enum,['read']);
+  assert.deepEqual(spec.components.schemas.Grant.properties.permission.enum,['read:view','write:view']);
+  assert.deepEqual(spec.components.schemas.Grant.properties.effect.enum,['allow','deny']);
+  for (const path of ['/v1/workspace','/v1/views/{viewId}','/v1/tables/{tableId}']) {
+    assert.deepEqual(Object.keys(spec.paths[path+'/grants']),['get']);
+    assert.ok(spec.paths[path+'/sharing-requests/{requestId}/apply'].post);
+  }
+  assert.deepEqual(Object.keys(spec.paths['/v1/groups']),['get']);
   const table = '/v1/tables/{tableId}';
   assert.equal(spec.paths[table+'/grants'].put, undefined);
   assert.equal(spec.paths[table+'/grants/{grantId}'], undefined);
@@ -143,7 +149,7 @@ test('exchange checks the external issuer, signature, audience, expiry and opera
   await assert.rejects(cognito(await typed('access')), { code: 'invalid_grant' });
   assert.equal((await cognito(await typed('id'))).sub, 'reader');
   const result = await exchange(store, verify, { subject_token });
-  assert.equal(result.scope, 'tables:read');
+  assert.equal(result.scope, 'read:view');
   assert.ok(result.expires_in > 0 && result.expires_in <= 100);
   assert.equal(persisted.digest.length, 32);
   assert.ok(!Object.values(persisted).includes(result.access_token));
