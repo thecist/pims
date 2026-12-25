@@ -29,16 +29,38 @@ export function requireApproval(config) {
   return config;
 }
 
-export function approvalLink(config, id, table, scope, owner, deadline, workspaceId) {
+function description(resource,scope) {
+  if (scope.groupId) {
+    const action = {createGroup:'Create group',addMembers:'Add members to group',
+      removeMembers:'Remove members from group'}[scope.action];
+    const membership = scope.action==='removeMembers'?'Remove from group':'Join group';
+    const entries = scope.members.map(subject=>({account:'Account · '+subject,access:membership,expires:null}));
+    if (!entries.length) entries.push({account:'Group · '+scope.name,access:'Create empty group',expires:null});
+    for (const g of scope.grants) {
+      const target = g.tableId ? g.tableName+' ('+g.tableId+')' : 'All workspace views, including future views';
+      entries.push({account:'Group rule · '+target,reference:g.id,expires:g.expiresAt,
+        access:(scope.action==='removeMembers'?'Stops applying via group · ':'Applies via group · ')+
+          g.effect.toUpperCase()+' '+g.permission});
+    }
+    return {action,entries,name:scope.name,id:scope.groupId};
+  }
+  const change = scope.action==='grant'?'Add rules':'Remove rules';
+  const target = resource.tableId?'this view':'all workspace views, including future views';
+  return {action:change+' for '+target,name:resource.name,id:resource.id,
+    entries:scope.grants.map(g=>({
+      account:g.groupId?'Group · '+g.groupName+' ('+g.groupId+') · current and future members':'Account · '+g.subject,
+      access:g.effect.toUpperCase()+' '+g.permission,expires:g.expiresAt,
+      ...(g.id ? {reference:g.id} : {})
+    }))};
+}
+
+export function approvalLink(config, id, resource, scope, owner, deadline, workspaceId) {
   const { service, reply } = requireApproval(config);
+  const shown = description(resource,scope);
   const request = {
     id, reply, until: deadline.toISOString(), account: { issuer: owner.issuer, subject: owner.subject },
-    action: scope.action === 'grant' ? 'Grant read access' : 'Revoke read access',
-    resource: { name: table.name, id: table.id, workspace: workspaceId },
-    entries: scope.grants.map(g => ({
-      account: g.subject, access: g.permission, expires: g.expiresAt,
-      ...(g.id ? { reference: g.id } : {})
-    }))
+    action:shown.action, entries:shown.entries,
+    resource: { name:shown.name, id:shown.id, workspace:workspaceId }
   };
   const bytes = Buffer.from(JSON.stringify(request));
   // Binding to the exact bytes makes edited descriptions and truncated lists unusable.

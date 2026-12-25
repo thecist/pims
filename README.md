@@ -12,7 +12,7 @@ Start with the [host guide](host/README.md) or [follow a write through the API](
 
 ## Sign in with Cognito
 
-Sharing uses a [separate approval link](docs/sharing.md). Configure the external page and its verification key before granting or revoking access. The ordinary login and existing read grants continue to work without that configuration. Stop older hosts before upgrading storage to format 4.
+Sharing uses a [separate approval link](docs/sharing.md). Configure the external page and its verification key before changing rules or manual group membership. The ordinary login and existing read grants continue to work without that configuration. Stop older hosts before upgrading storage to format 5.
 
 The [Cognito setup guide](docs/cognito.md) runs the local API with a real external issuer, a separate PostgreSQL volume and a separately configured table renderer. Cognito handles the credentials. PIMS verifies the ID token and issues a scoped session. Use this path for the interactive table demo, including [typed cells and proposal review](docs/typed-cells.md). Use the pool's verified subject IDs for grants.
 
@@ -32,7 +32,7 @@ The default Compose project is an isolated test fixture. Keep it separate from a
 
 The [host API guide](http://127.0.0.1:8080/docs) includes a complete token exchange and Inventory read. The host serves [OpenAPI JSON](http://127.0.0.1:8080/openapi.json) from the same route definitions used for validation. A [versioned copy](docs/openapi.json) ships with the source.
 
-Row and table deletion are disabled while retention and recovery are designed. Direct grants are read-only. Owners can propose and approve their own changes. See [review safeguards](docs/review-checks.md).
+Row and table deletion are disabled while retention and recovery are designed. A table is a view. Writers can add rows and propose edits under the field’s approval policy. Owners can approve their own changes. See [review safeguards](docs/review-checks.md).
 
 ### HTTPS and verification
 
@@ -85,8 +85,8 @@ See [typed fields and proposal review](docs/typed-cells.md) for the API 2 integr
 | Row | One authoritative map of field IDs to JSON values. Renaming a field preserves its values |
 | Cell history | Full checkpoints with smaller deltas between them. Versions preserve proposals, decisions and effective edits. |
 | View | Stable view ID and definition. The initial table view displays all fields in field order |
-| Direct grant | Read-only access for an issuer and subject on one table. Other resources remain private |
-| Session | Digest of a short-lived opaque token, its principal, host audience, workspace, scopes and optional table limit |
+| Rule | Allow or deny `read:view` or `write:view` to an account or manual group on one view or all views in a workspace. A matching deny wins for collaborators. |
+| Session | Digest of a short-lived opaque token, its principal, host audience, workspace, scopes and optional view or table limit |
 
 PostgreSQL-specific storage and transactions live in [the adapter](host/store.js). The [physical schema](host/schema.sql) is versioned with the host. The API and renderer use logical IDs. Sharing with a person or an API client uses the same grant operation. A recipient can open a shared resource without joining its home workspace. Each protected operation checks its session and current permissions. The default workspace and its owner are created by an explicit bootstrap command.
 
@@ -94,9 +94,9 @@ The exchange accepts an externally signed RS256 JWT issued for this host. The is
 
 Moving to another compatible host takes four steps.
 
-1. As the source owner, GET `/v1/workspace/export` with a `tables:read` session. The manifest contains workspace, table, field, view and row IDs, definitions and values.
+1. As the source owner, GET `/v1/workspace/export` with a `read:view` session. The manifest contains workspace, table, field, view and row IDs, definitions and values.
 2. Point the destination at an empty store, set its workspace ID to the exported ID, and bootstrap its verified owner. Select the issuer and audience appropriate to the destination.
-3. As that destination owner, POST the manifest to `/v1/workspace/import` with `tables:write`. The import runs in one transaction. A conflict or invalid field reference rolls it back.
+3. As that destination owner, POST the manifest to `/v1/workspace/import` with `write:view`. The import runs in one transaction. A conflict or invalid field reference rolls it back.
 4. Grant destination recipients access explicitly. Past author and reviewer identities are attribution only. The manifest excludes ownership, sessions, credentials and grants. An existing store retains its authoritative grants when a host is replaced.
 
 The `pims.workspace.v3` manifest carries complete cell histories, proposal revisions, decisions and ordered events. It requires matching installed pins. Back up the store and exact installation before upgrading. Run bootstrap with older hosts stopped. Storage format 4 preserves verified field histories and existing read grants and adds grant expiry and session-bound sharing requests. Snapshot-only imports fail. The JSON import limit defaults to 8 MiB. A destination operator can set `manifestMaxBytes` in its host config for larger exports that fit in memory. The week-one renderer loads a table’s rows together.

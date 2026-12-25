@@ -80,7 +80,7 @@ const body = new URLSearchParams({
   grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
   subject_token_type: 'urn:ietf:params:oauth:token-type:jwt',
   subject_token: externalToken,
-  scope: 'tables:read'
+  scope: 'read:view'
 });
 const exchanged = await fetch(host + '/v1/token', { method: 'POST', body });
 if (!exchanged.ok) throw Error('Sign-in failed');
@@ -134,7 +134,7 @@ if (inventory) {
   "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
   "token_type": "Bearer",
   "expires_in": 300,
-  "scope": "tables:read"
+  "scope": "read:view"
 }</code></pre>
       <p>
         <code>expires_in</code> counts seconds from the exchange. A session lasts at most 900 seconds
@@ -163,20 +163,21 @@ if (inventory) {
       </details>
       <h2 id="sharing">Create and share</h2>
       <p>
-        A direct grant gives its recipient <strong>read access to one table</strong>, including its
-        fields, views and rows. Only the workspace owner can edit, propose, approve and manage sharing.
-        Owners may approve their own submissions.
+        A table is a view. Allow or deny <code>read:view</code> or <code>write:view</code> to an account
+        or a manual group. A writer can read, add rows and submit cell edits. A read deny blocks both.
+        A matching deny wins across the workspace and view. Owners retain access, field management,
+        manual review, creation and sharing. Owners may approve their own submissions.
         Session scopes limit which of those operations a client may call. For example, a reader
-        requesting <code>tables:write</code> still receives 403 when editing a visible table.
+        requesting <code>write:view</code> still receives 403 when editing a visible table.
         A table outside the caller’s visibility returns 404. The host checks the session and scope
         when the complete request has arrived, then checks resource permission inside the transaction.
         An authorized write can finish after session expiry. The host returns success after commit.
         The next action with the expired session returns 401.
       </p>
       <p>
-        <code>tables:read</code> is the default scope. An owner’s client can also request
-        <code>tables:write</code> for edits and <code>grants:manage</code> for sharing. Supplying
-        <code>resource=urn:pims:table:&lt;uuid&gt;</code> confines the session to one table.
+        <code>read:view</code> is the default scope. An owner’s client can also request
+        <code>write:view</code> for edits and <code>manage:grants</code> for sharing. Supplying
+        <code>resource=urn:pims:table:&lt;uuid&gt;</code> confines the session to one table. An equivalent view limit uses <code>urn:pims:view:&lt;uuid&gt;</code>.
       </p>
       <ol>
         <li>
@@ -198,7 +199,7 @@ if (inventory) {
         </li>
         <li>
           To grant a direct read, POST
-          <code>{"action":"grant","grants":[{"subject":"&lt;subject&gt;","permission":"read","expiresAt":null}],"useBefore":null}</code>
+          <code>{"action":"grant","grants":[{"subject":"&lt;subject&gt;","permission":"read:view","effect":"allow","expiresAt":null}],"useBefore":null}</code>
           to <code>/sharing-requests</code>. For revocation, get the IDs from <code>/grants</code>
           and POST <code>{"action":"revoke","grantIds":["&lt;grant ID&gt;"],"useBefore":null}</code>
           to the same request endpoint. Null means session end for approval and no scheduled end for access.

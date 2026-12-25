@@ -60,7 +60,7 @@ export function nullable() {
   return {pin, types};
 }
 
-export const allScopes = 'tables:read tables:write grants:manage';
+export const allScopes = 'read:view write:view manage:grants';
 export function tokenBody(token, scope = allScopes, resource) {
   const body = {
     grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
@@ -68,7 +68,7 @@ export function tokenBody(token, scope = allScopes, resource) {
     subject_token: token,
     scope
   };
-  if (resource) body.resource = 'urn:pims:table:' + resource;
+  if (resource) body.resource = resource.startsWith('urn:pims:') ? resource : 'urn:pims:table:' + resource;
   return body;
 }
 export function demoDatabase() {

@@ -31,15 +31,15 @@ The installer checks the signature, pin, settings schema and operation names. Th
 
 Use [Cognito managed login](cognito.md) for the interactive walkthrough. Grant access using verified subject IDs. Usernames are display labels.
 
-1. Stop older hosts using the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap moves the store to format 4. It restricts earlier elevated grants to read and preserves cell versions and field bindings. Older hosts cannot enforce [sharing approval or grant expiry](sharing.md).
+1. Stop older hosts using the same store. Back up the database and its approved installation. Run the existing bootstrap command with the configured owner before starting this build. Bootstrap moves the store to format 5, preserving read grants, cell versions and field bindings. Older hosts cannot enforce [the current rules](sharing.md).
 2. Install the desired signed packages with their independent pins and configure the fingerprint as described in the [host guide](../host/README.md#install-and-recover-data-types). The development tests use temporary signing identities. Include all packages needed by existing fields.
 3. Start the host. Startup checks every API 2 binding in the configured workspace against the installation. A missing pin or rejected configuration prevents startup.
 
 ## Bind a field
 
-With a session carrying `tables:read`, GET `/v1/types` for the installed releases and their settings schemas. Choose a package with `apiVersion` equal to `2.0.0`. Copy exactly its `id`, `version`, `digest` and `manifestDigest` into `pin`. POST `{pin, settings}` to `/v1/types/describe` for the configured value schema. The type validates actual values in the host runtime.
+With a session carrying `read:view`, GET `/v1/types` for the installed releases and their settings schemas. Choose a package with `apiVersion` equal to `2.0.0`. Copy exactly its `id`, `version`, `digest` and `manifestDigest` into `pin`. POST `{pin, settings}` to `/v1/types/describe` for the configured value schema. The type validates actual values in the host runtime.
 
-The workspace owner can POST this shape to `/v1/tables/{tableId}/fields` with `tables:write`. Replace the placeholders with the chosen release's actual pins.
+The workspace owner can POST this shape to `/v1/tables/{tableId}/fields` with `write:view`. Replace the placeholders with the chosen release's actual pins.
 
 ```json
 {
@@ -82,7 +82,7 @@ A stale head or superseded revision returns 409. If a proposal to add 15 minutes
 
 - `manual` requires an explicit decision. An owner may approve their own submission. `automatic` commits a complete Apply result. `allowPartial` also commits partial results, preserving the unresolved input indices in the receipt.
 - For the original signed API 2 format, a decision can approve an available candidate, return the revision, reject it or select an offered `choiceId` with `choose`. For an edit conflict on a present value, `keep` records the current value with an empty transition. `acceptProposed` uses the exact submitted value. The latter calls the type's diff to realize that target and verifies replay. Clients cannot supply a value on a decision. A different value requires a separate proposal.
-- All grants are read-only. A session scope can only restrict resource permissions. Only the owner with `tables:write` may submit or decide. Only an authorized author may withdraw. Approval rechecks the original author's current permission. Earlier proposals from a former collaborator remain attributed history. They confer no write permission.
+- With `write:view` a writer can add a row with initial values, submit a cell revision or withdraw their own pending revision. Existing cells always use proposals. The field can accept a proposal automatically. The owner alone can manually decide a proposal. Approval rechecks the original author's current permission. Earlier proposals from a former collaborator remain attributed history. They confer no write permission.
 - GET `/v1/tables/{tableId}/changes?after=0` for up to 100 visible events. Continue with the returned string `nextCursor`. Treat it as opaque and keep it separately for each table and viewer. Submissions, withdrawals and decisions can advance it without a new cell version. Read the affected resources for details. After a change of identity or permissions, refresh the snapshot. There is no stream.
 
 ## Resolution lists in development

@@ -93,7 +93,8 @@ export function cellRequest(store, types, session, ids, operation, request) {
   const read = ['read','version'].includes(operation);
   return store.transaction(async db => {
     const { access } = await store.table(db, session, tableId, false, !read);
-    if (!read && !owner(access)) throw forbidden();
+    if (!read && access === 'read') throw forbidden();
+    if (operation === 'decide' && request.action !== 'withdraw' && !owner(access)) throw forbidden();
     if (operation === 'version') return loadCell(db,types,ids,ids.version);
     const cell = await loadCell(db, types, ids);
     const { binding, history, state, version } = cell;
@@ -167,7 +168,7 @@ export function cellRequest(store, types, session, ids, operation, request) {
     }
     if (['approve','choose','keep','acceptProposed'].includes(request.action)) {
       const author = await store.table(db, exact.author, tableId);
-      if (!owner(author.access)) throw forbidden();
+      if (author.access === 'read') throw forbidden();
       return decide(db, types, ids, cell, actor, exact, request, preview(exact));
     }
     return decide(db, types, ids, cell, actor, exact, request);

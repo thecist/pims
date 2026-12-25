@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { authorize, bearerDigest, exchange, verifier } from './auth.js';
 import { obj, array, ref, id, name, attrs, schemas, binding, pin, cellParams } from './contract.js';
 import { approvalConfig } from './approval.js';
-import { requestSharing, sharingStatus, receiveDecision, applySharing } from './sharing.js';
+import { listGrants, listGroups, requestSharing, sharingStatus, receiveDecision, applySharing } from './sharing.js';
 import { describeType } from './types/fields.js';
 import { cellRequest, changes } from './cells.js';
 import { references } from './ids.js';
@@ -101,9 +101,9 @@ export async function buildApp(config, store, types) {
     });
   }
 
-  const read = 'tables:read',
-    write = 'tables:write',
-    manage = 'grants:manage';
+  const read = 'read:view',
+    write = 'write:view',
+    manage = 'manage:grants';
   const t = '/v1/tables/:tableId';
   const params = obj({ tableId: id });
   const table = { params };
@@ -220,27 +220,29 @@ export async function buildApp(config, store, types) {
     ref('Row'),
     (r) => store.addRow(r.principal, r.params.tableId, r.body.values)
   );
-  route(
-    'GET',
-    t + '/grants',
-    'List the direct read grants on this table',
-    manage,
-    table,
-    200,
-    obj({ grants: array(ref('Grant')) }),
-    (r) => store.grants(r.principal, r.params.tableId)
-  );
-  const sharing = t + '/sharing-requests';
-  const request = sharing + '/:requestId';
-  const target = { params:obj({ tableId:id, requestId:id }), querystring:obj({}) };
-  route('POST', sharing, 'Request approval for an exact set of grants or revocations', manage,
-    { params, querystring:obj({}), body:ref('SharingRequest') }, 201, obj({ id, approvalUrl:{type:'string'} }),
-    r => requestSharing(store, approval, r.principal, r.params.tableId, r.body));
-  route('GET', request, 'Check the decision from the initiating session', manage,
-    target, 200, ref('SharingStatus'), r => sharingStatus(store, r.principal, r.params));
-  route('POST', request + '/apply', 'Apply the entire approved request once', manage,
-    { ...target, body:obj({}) }, 200, ref('SharingStatus'),
-    r => applySharing(store, approval, r.principal, r.params));
+  route('GET','/v1/views','List visible views',read,{},200,
+    obj({views:array(ref('AccessibleView'))}),r=>store.listViews(r.principal));
+  route('GET','/v1/views/:viewId','Read one view and its table address',read,
+    {params:obj({viewId:id})},200,ref('AccessibleView'),r=>store.listViews(r.principal,r.params.viewId));
+  route('GET','/v1/groups','List manual groups in the owned workspace',manage,{},200,
+    obj({groups:array(ref('Group'))}),r=>listGroups(store,r.principal));
+
+  for (const [root,keys] of [[t,{tableId:id}],['/v1/views/:viewId',{viewId:id}],['/v1/workspace',{}]]) {
+    const sharing = root + '/sharing-requests', request = sharing + '/:requestId';
+    const base = {params:obj(keys),querystring:obj({})};
+    const target = {params:obj({...keys,requestId:id}),querystring:obj({})};
+    route('GET', root+'/grants', 'List rules set directly here', manage, base,
+      200,obj({grants:array(ref('Grant'))}),r=>listGrants(store,r.principal,r.params));
+    route('POST',sharing,'Request independent approval for one exact change',manage,
+      {...base,body:ref(root==='/v1/workspace'?'WorkspaceRequest':'SharingRequest')},
+      201,obj({id,approvalUrl:{type:'string'}}),
+      r=>requestSharing(store,approval,r.principal,r.params,r.body));
+    route('GET', request, 'Check the decision from the initiating session', manage,
+      target, 200, ref('SharingStatus'), r => sharingStatus(store, r.principal, r.params));
+    route('POST', request + '/apply', 'Apply the entire approved request once', manage,
+      { ...target, body:obj({}) }, 200, ref('SharingStatus'),
+      r => applySharing(store, approval, r.principal, r.params));
+  }
   route('POST', '/v1/sharing-decisions', 'Receive a signed decision through the browser', null,
     { consumes:['application/x-www-form-urlencoded','application/json'],
       body:obj({ receipt:{type:'string',minLength:1,maxLength:8192} }) },

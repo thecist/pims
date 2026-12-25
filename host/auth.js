@@ -2,7 +2,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { ApiError, forbidden, unauthenticated } from './errors.js';
 
-export const permissions = ['tables:read', 'tables:write', 'grants:manage'];
+export const permissions = ['read:view', 'write:view', 'manage:grants'];
+// Accept the early API names, including sessions issued before a store upgrade.
+const aliases = new Map([['tables:read','read:view'],['tables:write','write:view'],['grants:manage','manage:grants']]);
+const canonical = scope => aliases.get(scope) ?? scope;
+export function hasScope(session, scope) {
+  return session.scopes.some(value => canonical(value) === scope ||
+    (scope === 'read:view' && canonical(value) === 'write:view'));
+}
 const digest = (token) => createHash('sha256').update(token).digest();
 
 export function verifier(config) {
@@ -37,7 +44,7 @@ export function verifier(config) {
 }
 
 export async function exchange(store, verify, input) {
-  const scopes = [...new Set((input.scope ?? 'tables:read').trim().split(/\s+/))];
+  const scopes = [...new Set((input.scope ?? 'read:view').trim().split(/\s+/).map(canonical))];
   if (scopes.some((scope) => !permissions.includes(scope))) {
     throw new ApiError(400, 'invalid_scope', 'Unknown PIMS scope.');
   }
@@ -51,7 +58,8 @@ export async function exchange(store, verify, input) {
     issuer: claims.iss,
     subject: claims.sub,
     scopes,
-    tableId: input.resource?.slice('urn:pims:table:'.length).toLowerCase() ?? null,
+    tableId: input.resource?.startsWith('urn:pims:table:') ? input.resource.split(':')[3].toLowerCase() : null,
+    viewId: input.resource?.startsWith('urn:pims:view:') ? input.resource.split(':')[3].toLowerCase() : null,
     expires: new Date((now + ttl) * 1000)
   });
   return {
@@ -73,7 +81,7 @@ export function authorize(store, scope) {
   return async (request) => {
     const session = await store.session(bearerDigest(request));
     if (!session) throw unauthenticated();
-    if (!session.scopes.includes(scope)) throw forbidden();
+    if (!hasScope(session,scope)) throw forbidden();
     request.principal = session;
   };
 }

@@ -47,7 +47,7 @@ test('AUTH-05 ordinary owner sessions cannot revoke an existing grant', async t 
 });
 
 const time = ms => new Date(Date.now() + ms).toISOString();
-const read = (subject, expiresAt = null) => ({ subject, permission: 'read', expiresAt });
+const read = (subject, expiresAt = null) => ({ subject, permission: 'read:view', effect:'allow', expiresAt });
 const add = (...grants) => ({ action: 'grant', grants, useBefore: null });
 const drop = (...grantIds) => ({ action: 'revoke', grantIds, useBefore: null });
 
@@ -70,7 +70,7 @@ test('AUTH-04/05 exact grants require independent confirmation and the original 
     await confirmSharing(app,pending,'approve',403,changed);
   }
   const shown = linkData(pending);
-  assert.deepEqual(shown.entries,scope.grants.map(g=>({account:g.subject,access:'read',expires:g.expiresAt})));
+  assert.deepEqual(shown.entries,scope.grants.map(g=>({account:'Account · '+g.subject,access:'ALLOW read:view',expires:g.expiresAt})));
   assert.equal(shown.resource.name, 'Inventory');
   assert.equal(shown.until, scope.useBefore);
   assert.equal(shown.account.issuer, store.config.identity.issuer);
@@ -90,7 +90,7 @@ test('AUTH-04/05 exact grants require independent confirmation and the original 
   assert.deepEqual(results.map(r => r.statusCode).sort(), [200,409]);
   assert.equal((await status()).status, 'applied');
   const { grants } = await request(app,'GET',root+'/grants',owner);
-  assert.deepEqual(grants.map(({ subject, permission, expiresAt }) => ({ subject, permission, expiresAt })), scope.grants);
+  assert.deepEqual(grants.map(({ subject, permission,effect, expiresAt }) => ({ subject, permission,effect, expiresAt })), scope.grants);
   assert.equal((await request(app,'GET',root,reader)).access, 'read');
   await request(app,'GET','/v1/tables/'+sibling.id,reader,undefined,404);
   await request(app,'POST',root+'/rows',reader,{values:{}},403);
@@ -104,7 +104,7 @@ test('AUTH-04/05 exact grants require independent confirmation and the original 
   await request(app,'POST',remove,owner,{},403);
   assert.deepEqual(await snapshot(), after);
   const view = linkData(revoke);
-  assert.deepEqual(view.entries,[{account:'ada',access:'read',expires:null,reference:grants[0].id}]);
+  assert.deepEqual(view.entries,[{account:'Account · ada',access:'ALLOW read:view',expires:null,reference:grants[0].id}]);
   await confirmSharing(app,revoke);
   await request(app,'POST',remove,owner,{},200);
   await apply(owner, {}, 409);
