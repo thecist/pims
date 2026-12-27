@@ -34,3 +34,34 @@ test('AUTH-06/07 only the configured independent signer and exact audience can c
   assert.equal((await verifyDecision(alternative,await sign(second.privateKey,{iss:alternative.service}))).id,id);
   assert.throws(()=>approvalLink(null), {status:503});
 });
+
+test('AUTH-05/07 existing names with invisible characters can be reviewed and revoked', () => {
+  const site = {service:'https://approve.example',reply:'https://host.example/decision'};
+  const id = randomUUID(), workspace = randomUUID(), grantId = randomUUID();
+  const resource = {tableId:id,id,name:'Family 👨‍👩‍👧\nA\\B'};
+  const owner = {issuer:'https://accounts.example',subject:'owner'};
+  const rule = {permission:'read:view',effect:'allow',expiresAt:null};
+  const read = scope => {
+    const link = approvalLink(site,randomUUID(),resource,scope,owner,new Date(Date.now()+60000),workspace);
+    const doc = JSON.parse(Buffer.from(new URL(link.url).hash.slice(1),'base64url'));
+    assert.deepEqual(doc.account,owner);
+    assert.equal(doc.resource.workspace,workspace);
+    for (const label of [doc.resource.name,...doc.entries.map(e=>e.account)]) {
+      assert.doesNotMatch(label,/[\p{Cc}\p{Cf}\p{Cs}]/u);
+    }
+    return doc;
+  };
+  const name = 'Family 👨\\u{200D}👩\\u{200D}👧\\u{A}A\\\\B';
+  const add = read({action:'grant',grants:[{...rule,subject:'ada'}]});
+  assert.equal(add.resource.name,name);
+  assert.equal(add.resource.id,id);
+  const remove = read({action:'revoke',grants:[{...rule,subject:'ada\u200D',id:grantId}]});
+  assert.equal(remove.resource.name,name);
+  assert.equal(remove.entries[0].account,'Account · ada\\u{200D}');
+  assert.equal(remove.entries[0].reference,grantId);
+  const group = read({action:'removeMembers',groupId:randomUUID(),name:'Editors',members:['ada'],
+    grants:[{...rule,tableName:resource.name,tableId:id,id:grantId}]});
+  assert.equal(group.entries[1].account,'Group rule · '+name+' ('+id+')');
+  assert.equal(group.entries[1].reference,grantId);
+  assert.equal(resource.name,'Family 👨‍👩‍👧\nA\\B');
+});

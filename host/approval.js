@@ -29,26 +29,31 @@ export function requireApproval(config) {
   return config;
 }
 
+// Legacy resource names and recipients may contain invisible formatting.
+// Escape those code points for the review page, leaving durable values intact.
+const label = value => value.replace(/[\\\p{Cc}\p{Cf}\p{Cs}]/gu, char =>
+  char === '\\' ? '\\\\' : '\\u{' + char.codePointAt(0).toString(16).toUpperCase() + '}');
+
 function description(resource,scope) {
   if (scope.groupId) {
     const action = {createGroup:'Create group',addMembers:'Add members to group',
       removeMembers:'Remove members from group'}[scope.action];
     const membership = scope.action==='removeMembers'?'Remove from group':'Join group';
-    const entries = scope.members.map(subject=>({account:'Account · '+subject,access:membership,expires:null}));
-    if (!entries.length) entries.push({account:'Group · '+scope.name,access:'Create empty group',expires:null});
+    const entries = scope.members.map(subject=>({account:'Account · '+label(subject),access:membership,expires:null}));
+    if (!entries.length) entries.push({account:'Group · '+label(scope.name),access:'Create empty group',expires:null});
     for (const g of scope.grants) {
-      const target = g.tableId ? g.tableName+' ('+g.tableId+')' : 'All workspace views, including future views';
+      const target = g.tableId ? label(g.tableName)+' ('+g.tableId+')' : 'All workspace views, including future views';
       entries.push({account:'Group rule · '+target,reference:g.id,expires:g.expiresAt,
         access:(scope.action==='removeMembers'?'Stops applying via group · ':'Applies via group · ')+
           g.effect.toUpperCase()+' '+g.permission});
     }
-    return {action,entries,name:scope.name,id:scope.groupId};
+    return {action,entries,name:label(scope.name),id:scope.groupId};
   }
   const change = scope.action==='grant'?'Add rules':'Remove rules';
   const target = resource.tableId?'this view':'all workspace views, including future views';
-  return {action:change+' for '+target,name:resource.name,id:resource.id,
+  return {action:change+' for '+target,name:label(resource.name),id:resource.id,
     entries:scope.grants.map(g=>({
-      account:g.groupId?'Group · '+g.groupName+' ('+g.groupId+') · current and future members':'Account · '+g.subject,
+      account:g.groupId?'Group · '+label(g.groupName)+' ('+g.groupId+') · current and future members':'Account · '+label(g.subject),
       access:g.effect.toUpperCase()+' '+g.permission,expires:g.expiresAt,
       ...(g.id ? {reference:g.id} : {})
     }))};
