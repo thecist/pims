@@ -81,6 +81,8 @@ A group recipient follows membership. For a fixed list, send one individual rule
 
 ## Link and receipt
 
+Review labels show invisible control and formatting characters as Unicode escapes such as `\u{200D}`. A literal backslash appears twice. This lets the approval page display earlier view names and recipients during revocation. Stored names, account identifiers and rule IDs stay unchanged.
+
 The [link adapter](../host/approval.js) encodes an exact UTF-8 JSON document as base64url after `/#` on the configured site. The decoded document can be at most 48,000 bytes. The host persists a SHA-256 digest of these bytes with the immutable scope and session. This draft format includes a unique ID, reply address, deadline, expected issuer and account, action, resource name, stable IDs, and every affected account, permission, end time and existing grant reference for revocation. The approval page owns all presentation. It needs no PIMS library, database connection or API lookup. The document is readable by the browser and the approval site. A fragment is not encryption.
 
 The browser returns a single form field `receipt` to the exact `reply` address from the link. The /v1/sharing-decisions endpoint verifies a short-lived Ed25519 JWS with `alg=EdDSA`, `typ=approval+jwt`, site origin as `iss`, exact reply URL as `aud`, request UUID as `jti`, `iat`, `exp`, the original bytes' base64url SHA-256 `digest`, verified `provider` and `subject`, and `decision` of `approve` or `cancel`. A valid result only updates the pending decision. The service is trusted to authenticate and display the exact scope. Selecting a different service requires verifying its trust and public key. A compromised signer could misrepresent a decision.
