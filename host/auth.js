@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createRemoteJWKSet, decodeJwt, jwtVerify } from 'jose';
+import { trustedIssuers } from './config.js';
 import { ApiError, forbidden, unauthenticated } from './errors.js';
 
-export const permissions = ['read:view', 'write:view', 'manage:grants'];
+export const permissions = ['read:view', 'write:view', 'manage:grants', 'configure:action', 'run:action',
+  'configure:delivery', 'subscribe:view', 'deliver:job'];
 // Accept the early API names, including sessions issued before a store upgrade.
 const aliases = new Map([['tables:read','read:view'],['tables:write','write:view'],['grants:manage','manage:grants']]);
 const canonical = scope => aliases.get(scope) ?? scope;
@@ -13,10 +15,15 @@ export function hasScope(session, scope) {
 const digest = (token) => createHash('sha256').update(token).digest();
 
 export function verifier(config) {
-  const { issuer, jwksUrl, audience, tokenUse } = config.identity;
-  const keys = createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: 4000 });
+  const sources = new Map(trustedIssuers(config).map(entry => [entry.issuer, {
+    ...entry, keys: createRemoteJWKSet(new URL(entry.jwksUrl), { timeoutDuration: 4000 })
+  }]));
   return async (token) => {
     try {
+      // An unverified claim can only select a preconfigured verifier, never a URL.
+      const source = sources.get(decodeJwt(token).iss);
+      if (!source) throw new Error('Unknown issuer');
+      const { issuer, audience, tokenUse, keys } = source;
       const { payload } = await jwtVerify(token, keys, {
         issuer,
         audience,
@@ -45,6 +52,8 @@ export function verifier(config) {
 
 export async function exchange(store, verify, input) {
   const scopes = [...new Set((input.scope ?? 'read:view').trim().split(/\s+/).map(canonical))];
+  if (scopes.includes('deliver:job') && scopes.length !== 1)
+    throw new ApiError(400, 'invalid_scope', 'Delivery requires a separate session.');
   if (scopes.some((scope) => !permissions.includes(scope))) {
     throw new ApiError(400, 'invalid_scope', 'Unknown PIMS scope.');
   }

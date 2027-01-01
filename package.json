@@ -13,8 +13,10 @@
     "demo:token": "node demo/token.js",
     "openapi": "node scripts/openapi.js",
     "types:verify": "node host/types/verify.js",
-    "test": "node --test test/contract.test.js test/types.test.js test/approval.test.js",
-    "test:postgres": "node --test test/postgres.test.js test/typed.test.js test/history.test.js test/decisions.test.js test/installed.test.js test/sharing.test.js test/authorization.test.js",
+    "test": "node --test test/contract.test.js test/issuers.test.js test/types.test.js test/approval.test.js test/action-context.test.js test/webhook.test.js",
+    "test:postgres": "node --test test/postgres.test.js test/issuer-store.test.js test/typed.test.js test/history.test.js test/decisions.test.js test/installed.test.js test/settings.test.js test/sharing.test.js test/authorization.test.js test/actions.test.js test/action-policy.test.js test/compound.test.js test/signals.test.js test/worker.test.js test/delivery.test.js",
+    "deliver": "node worker/webhook.js",
+    "events": "node worker/events.js",
     "demo:init": "node demo/init.js"
   },
   "dependencies": {

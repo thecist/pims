@@ -35,6 +35,8 @@ const label = value => value.replace(/[\\\p{Cc}\p{Cf}\p{Cs}]/gu, char =>
   char === '\\' ? '\\\\' : '\\u{' + char.codePointAt(0).toString(16).toUpperCase() + '}');
 
 function description(resource,scope) {
+  const describeRule = g => g.effect.toUpperCase()+' '+g.permission+
+    (g.registrationName?' · '+label(g.registrationName):'');
   if (scope.groupId) {
     const action = {createGroup:'Create group',addMembers:'Add members to group',
       removeMembers:'Remove members from group'}[scope.action];
@@ -45,7 +47,7 @@ function description(resource,scope) {
       const target = g.tableId ? label(g.tableName)+' ('+g.tableId+')' : 'All workspace views, including future views';
       entries.push({account:'Group rule · '+target,reference:g.id,expires:g.expiresAt,
         access:(scope.action==='removeMembers'?'Stops applying via group · ':'Applies via group · ')+
-          g.effect.toUpperCase()+' '+g.permission});
+          describeRule(g)});
     }
     return {action,entries,name:label(scope.name),id:scope.groupId};
   }
@@ -54,7 +56,7 @@ function description(resource,scope) {
   return {action:change+' for '+target,name:label(resource.name),id:resource.id,
     entries:scope.grants.map(g=>({
       account:g.groupId?'Group · '+label(g.groupName)+' ('+g.groupId+') · current and future members':'Account · '+label(g.subject),
-      access:g.effect.toUpperCase()+' '+g.permission,expires:g.expiresAt,
+      access:describeRule(g),expires:g.expiresAt,
       ...(g.id ? {reference:g.id} : {})
     }))};
 }

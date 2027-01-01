@@ -8,4 +8,6 @@ node_modules/
 .scratch/
 .pims/
 coverage/
+*.sqlite
+*.sqlite-*
 test-results/

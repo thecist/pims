@@ -33,8 +33,10 @@ export async function groups(db, workspaceId, issuer) {
 async function affectedRules(db, groupId, issuer) {
   const result = await db.query(
     `SELECT g.id,g.permission,g.effect,g.expires_at AS "expiresAt",
-            t.id AS "tableId",t.name AS "tableName"
+            t.id AS "tableId",t.name AS "tableName", coalesce(a.name,d.name) AS "registrationName"
      FROM pims_grants g LEFT JOIN pims_tables t ON t.id=g.table_id
+     LEFT JOIN pims_registrations a ON a.table_id=t.id AND g.permission='run:action:'||a.id::text
+     LEFT JOIN pims_delivery_methods d ON d.table_id=t.id AND g.permission='deliver:method:'||d.id::text
      WHERE g.group_id=$1 AND g.issuer=$2 AND (g.expires_at IS NULL OR g.expires_at>statement_timestamp())
      ORDER BY g.id`,[groupId,issuer]);
   return result.rows.map(g=>({...g,expiresAt:g.expiresAt?.toISOString() ?? null}));

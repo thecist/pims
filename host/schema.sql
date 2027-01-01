@@ -200,5 +200,67 @@ BEGIN
       ADD CONSTRAINT pims_request_target CHECK (num_nonnulls(workspace_id,table_id)=1);
     UPDATE pims_format SET version=5 WHERE singleton;
   END IF;
+  -- A format 5 host interprets every allow as table visibility. It must
+  -- never serve a store with independent execution rights.
+  IF prior <= 5 THEN
+    ALTER TABLE pims_grants DROP CONSTRAINT pims_grants_permission_check,
+      ADD CONSTRAINT pims_grants_permission_check CHECK (
+        (permission IN ('read:view','write:view') OR
+          (table_id IS NOT NULL AND permission ~ '^run:action:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'))
+        AND num_nonnulls(workspace_id,table_id)=1 AND num_nonnulls(subject,group_id)=1
+      );
+    UPDATE pims_format SET version=6 WHERE singleton;
+  END IF;
+  -- Format 6 would ignore a registration that narrows automatic approval.
+  UPDATE pims_format SET version=7 WHERE singleton AND version=6;
+  -- Older writers cannot enqueue alongside a commit. Require coordinated upgrade.
+  IF prior <= 7 THEN
+    ALTER TABLE pims_grants DROP CONSTRAINT pims_grants_permission_check,
+      ADD CONSTRAINT pims_grants_permission_check CHECK (
+        (permission IN ('read:view','write:view') OR
+         (table_id IS NOT NULL AND permission ~ '^run:action:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$') OR
+         (table_id IS NOT NULL AND (subject IS NOT NULL OR effect='deny') AND
+          permission ~ '^deliver:method:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'))
+        AND num_nonnulls(workspace_id,table_id)=1 AND num_nonnulls(subject,group_id)=1
+      );
+    UPDATE pims_format SET version=8 WHERE singleton;
+  END IF;
 END
 $migration$;
+
+CREATE TABLE IF NOT EXISTS pims_action_packages (
+  workspace_id uuid REFERENCES pims_workspaces, id uuid PRIMARY KEY, package jsonb NOT NULL,
+  digest text NOT NULL, UNIQUE (workspace_id,digest)
+);
+CREATE TABLE IF NOT EXISTS pims_registrations (
+  id uuid PRIMARY KEY, table_id uuid NOT NULL REFERENCES pims_tables,
+  package_id uuid NOT NULL REFERENCES pims_action_packages, name text NOT NULL,
+  config jsonb NOT NULL, UNIQUE(table_id,name)
+);
+ALTER TABLE pims_proposals ADD COLUMN IF NOT EXISTS execution jsonb;
+-- Never infer local invocation authority from a client-supplied proposal or archive.
+ALTER TABLE pims_proposals ADD COLUMN IF NOT EXISTS local_execution boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS pims_run_once ON pims_proposals
+ (table_id, (execution->>'id'), (execution->>'invocationId'), (author->>'issuer'), (author->>'subject'))
+ WHERE execution IS NOT NULL;
+
+-- Local delivery state. Only a reference to the immutable change is queued.
+CREATE TABLE IF NOT EXISTS pims_delivery_methods (
+  id uuid PRIMARY KEY, table_id uuid NOT NULL REFERENCES pims_tables,
+  name text NOT NULL, config jsonb NOT NULL, UNIQUE(table_id,name)
+);
+CREATE TABLE IF NOT EXISTS pims_subscriptions (
+  id uuid PRIMARY KEY, method_id uuid NOT NULL REFERENCES pims_delivery_methods,
+  issuer text NOT NULL, subject text NOT NULL, field_id uuid REFERENCES pims_fields,
+  destination jsonb NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pims_subscription_once ON pims_subscriptions
+  (method_id,issuer,subject,field_id,destination) NULLS NOT DISTINCT;
+CREATE TABLE IF NOT EXISTS pims_deliveries (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  subscription_id uuid NOT NULL REFERENCES pims_subscriptions ON DELETE CASCADE,
+  cursor bigint NOT NULL REFERENCES pims_changes, UNIQUE(subscription_id,cursor),
+  ready_at timestamptz NOT NULL DEFAULT now(), attempts integer NOT NULL DEFAULT 0,
+  lease_grant uuid, lease_id uuid, lease_expires timestamptz, opened boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS pims_delivery_queue ON pims_deliveries(cursor);

@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { extract } from 'tar-stream';
 import { createEngine } from './runtime.js';
 import { matchesSchema } from './schema.js';
+import { checkStandards } from './standards.js';
 import { encode, sha256, verifyRelease } from './trust.js';
 
 export const format = 'pims.types.v1';
@@ -103,8 +104,15 @@ async function unpack(archive, manifest, contents) {
   if (pkg.pimsInterpret !== undefined && (!pkg.pimsMerge || pkg.pimsInterpret !== 'pims.operations.v1')) {
     throw new Error('Unsupported type interpret format.');
   }
+  if (pkg.pimsStandardSettings !== undefined && pkg.pimsStandards === undefined) {
+    throw new Error('Suite settings require declared standards.');
+  }
+  if (pkg.pimsRejections !== undefined && pkg.pimsRejections !== 'pims.rejection.v1') {
+    throw new Error('Unsupported type rejection format.');
+  }
   return { entry: pkg.exports, modules, count: files.size, mergeFormat: pkg.pimsMerge,
-    interpretFormat: pkg.pimsInterpret };
+    suiteSettings: pkg.pimsStandardSettings, rejections: pkg.pimsRejections,
+    interpretFormat: pkg.pimsInterpret, standards: pkg.pimsStandards };
 }
 
 function isObject(value) {
@@ -132,34 +140,65 @@ export async function loadTypes(directory, expected, filename = 'types.lock.json
   const releases = new Map();
   const contents = { byHash: new Map(), remaining: 64 * MiB };
   const packages = [];
+  function find(reference) {
+    const release = releases.get(releaseKey(reference));
+    if (!release || release.pin.digest !== reference.digest ||
+        release.pin.manifestDigest !== reference.manifestDigest) {
+      throw new Error('Exact type release is not installed.');
+    }
+    return release;
+  }
+  const types = {
+    receipt: { packages },
+    standards: reference => structuredClone(find(reference).standards ?? null),
+    standardSettings: reference => structuredClone(find(reference).suiteSettings),
+    reportsRejections: reference => find(reference).rejections === 'pims.rejection.v1',
+    matchesInput(reference, input) {
+      const schema = find(reference).inputs?.get(input?.kind);
+      return !schema || matchesSchema(schema, input);
+    },
+    rejectsInput: (reference, ...args) => find(reference).invoke('interpret', args, true),
+    measureLength(reference,value,settings) {
+      const release=find(reference);
+      try {
+        const count=release.invoke('measureLength',[value,settings]);
+        return Number.isSafeInteger(count) && count>=0 ? count : undefined;
+      } catch {
+        // Measurement is advisory. Omit unavailable or failed guest results.
+        return undefined;
+      }
+    },
+    run(reference, operation, ...args) {
+      const result = find(reference).invoke(operation, args);
+      if (operation === 'validate' && typeof result !== 'boolean') throw new Error('Expected a boolean.');
+      return result;
+    }
+  };
   let fileCount = 0;
   for (const pin of pins) {
     const bundle = readBundle(bundlePath(directory, pin));
     const manifest = verifyRelease(pin, bundle);
-    const { entry, modules, count, mergeFormat, interpretFormat } = await unpack(bundle['package.tgz'], manifest, contents);
+    const { entry, modules, count, mergeFormat, interpretFormat, standards, suiteSettings = {}, rejections } =
+      await unpack(bundle['package.tgz'], manifest, contents);
     fileCount += count;
-    const invoke = (operation, args) => engine.run(modules, entry, operation, args);
+    const invoke = (operation, args, probe) => engine.run(modules, entry, operation, args, probe, rejections);
     const schema = invoke('inspect', []);
     if (schema?.type !== 'object' || !isObject(schema.properties) ||
         typeof schema.additionalProperties !== 'boolean' || !matchesSchema(schema)) {
       throw new Error('Invalid settings schema.');
     }
-    onVerified?.({ pin, manifest, entry, modules });
     packages.push({ ...pin, name: manifest.name, apiVersion: manifest.apiVersion, settingsSchema: schema,
       ...(mergeFormat ? {mergeFormat} : {}), ...(interpretFormat ? {interpretFormat} : {}) });
-    releases.set(releaseKey(pin), { pin, invoke });
-  }
-  return {
-    receipt: { fingerprint, engineDigest, fileCount, uniqueFiles: contents.byHash.size, packages },
-    run(reference, operation, ...args) {
-      const release = releases.get(releaseKey(reference));
-      if (!release || release.pin.digest !== reference.digest ||
-          release.pin.manifestDigest !== reference.manifestDigest) {
-        throw new Error('Exact type release is not installed.');
-      }
-      const result = release.invoke(operation, args);
-      if (operation === 'validate' && typeof result !== 'boolean') throw new Error('Expected a boolean.');
-      return result;
+    releases.set(releaseKey(pin), { pin, invoke, standards, suiteSettings, rejections });
+    if (standards !== undefined) {
+      const { settings, ...claims } = checkStandards(types, pin, standards);
+      Object.assign(packages.at(-1), claims);
+      find(pin).inputs = new Map(standards.definitions
+        .filter(d => d.record.format === 'pims.operation.v1')
+        .map(({record:{inputSchema}}) => [inputSchema.properties.kind.const, inputSchema]));
     }
-  };
+    onVerified?.({ pin, manifest, entry, modules });
+  }
+  types.receipt = { fingerprint, engineDigest, fileCount, uniqueFiles: contents.byHash.size, packages };
+  return types;
 }

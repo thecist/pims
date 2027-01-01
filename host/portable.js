@@ -2,6 +2,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { invalid } from './errors.js';
 import { expand, rowState, saveVersion } from './history.js';
 import { tableIds } from './ids.js';
+import { fieldTimeline } from './field-settings.js';
 import { empty, interpret, reconcile, replay, legacyConflict, resolution, resolutionReceipt, storedSubmission,
   usesResolutionList, validate } from './types/fields.js';
 
@@ -38,7 +39,7 @@ export async function exportHistory(db, table) {
     // and original interpreted operations already identify both exactly.
     cells.get(p.row_id + '/' + p.field_id).proposals.push({
       proposalId:p.proposal_id, revision:p.revision, author:p.author,
-      submission:storedSubmission(p.submission), decision:p.decision
+      submission:storedSubmission(p.submission), decision:p.decision, ...(p.execution?{execution:p.execution}:{})
     });
   }
   for (const row of table.rows) {
@@ -52,6 +53,7 @@ export async function exportHistory(db, table) {
   table.changeCount = table.changes.length;
   tableIds(table);
   checkProposalEvents(table);
+  fieldTimeline(table.fields,table.changes);
 }
 
 // A private submission precedes its private outcome. A committed outcome
@@ -83,7 +85,8 @@ function checkProposalEvents(table) {
       if (kind === 'cell') committed = event;
       else if (kind === 'row' || kind === 'deleted') {
         check(typeof rowId === 'string' && equal(event,{kind,rowId}));
-      } else if (kind === 'field') check(typeof fieldId === 'string' && equal(event,{kind,fieldId}));
+      } else if (kind === 'field') check(typeof fieldId === 'string' && (equal(event,{kind,fieldId}) ||
+        (event.previous && event.current && equal(event,{kind,fieldId,previous:event.previous,current:event.current}))));
       else check(equal(event,{kind:'permissions'}));
       continue;
     }
@@ -113,7 +116,7 @@ function checkProposalEvents(table) {
   check(!committed && pending.size === 0);
 }
 
-function checkReceipt(types, binding, history, receipt, previous) {
+function checkReceipt(types, binding, history, receipt, previous, timeline) {
   const {proposalId,revision,author,submission,decision} = receipt;
   const {request,kind,edits} = submission;
   check(request.proposalId === proposalId && request.revision === revision &&
@@ -121,11 +124,23 @@ function checkReceipt(types, binding, history, receipt, previous) {
   if (previous) check(equal(previous.author,author) &&
     ['return','partial','superseded'].includes(previous.decision?.outcome));
   const base = history[request.baseVersion-1]?.state ?? empty;
-  const original = interpret(types,binding,base,request);
+  const atSubmission = timeline.submission(receipt) ?? binding;
+  const original = interpret(types,atSubmission,base,request);
   check(original.kind === kind && equal(original.edits,edits) &&
     equal(original.inputIndices,submission.inputIndices));
-  if (!decision) return;
+  if (!decision) {
+    if (!equal(atSubmission,binding)) {
+      check(equal(interpret(types,binding,base,request),original));
+      reconcile(types,binding,{request,base,...original},history);
+    }
+    return;
+  }
+  binding = timeline.decision(receipt) ?? binding;
   const {actor,headVersion,outcome,version,request:choice} = decision;
+  if (choice?.action === 'automatic') {
+    check(equal(atSubmission,binding) && !receipt.execution?.reviewOnly);
+    if(receipt.execution)check(headVersion===request.baseVersion);
+  }
   check(typeof actor?.issuer === 'string' && typeof actor.subject === 'string' &&
     Number.isInteger(headVersion) && headVersion >= request.baseVersion && headVersion <= history.length &&
     typeof choice?.action === 'string');
@@ -166,7 +181,9 @@ function checkReceipt(types, binding, history, receipt, previous) {
   // A new or pending proposal can only use the current resolver.
   const selected = (preview.resolutions || preview.requiresFreshBase) && ['keep','acceptProposed'].includes(choice.action)
     ? legacyConflict(types,binding,head,full,preview,choice.action)
-    : resolution(types,binding,head,full,preview,choice);
+    // restoreActions checks an override against its exact registration
+    // in the same transaction. No grant or local exception is imported.
+    : resolution(types,binding,head,full,preview,choice,receipt.execution?.approval);
   const expected = resolutionReceipt(preview,selected);
   check(outcome === expected.outcome && equal(decision.unresolvedIndices,expected.unresolvedIndices) &&
     decision.resolutionId === expected.resolutionId);
@@ -178,14 +195,14 @@ function checkReceipt(types, binding, history, receipt, previous) {
   check(equal(selected.candidate,change.state) && equal(selected.effectiveEdits,change.effectiveEdits));
 }
 
-function validateCell(types, binding, cell, current) {
+function validateCell(types, binding, cell, current, timeline, rowId) {
   check(cell.entries.length === cell.version);
   const history = expand(cell.entries);
   check(equal(history.at(-1)?.state ?? empty,current));
   const latest = new Map();
   const decisions = new Map();
   for (const p of cell.proposals) {
-    checkReceipt(types,binding,history,p,latest.get(p.proposalId));
+    checkReceipt(types,binding,history,p,latest.get(p.proposalId),timeline);
     latest.set(p.proposalId,p);
     if (p.decision?.version) {
       check(!decisions.has(p.decision.version));
@@ -196,7 +213,8 @@ function validateCell(types, binding, cell, current) {
   let prior = empty;
   for (const step of history) {
     const {version,kind,state,effectiveEdits,proposalId,revision} = step;
-    check(Array.isArray(effectiveEdits) && (!binding.required || state.present));
+    const atVersion = timeline.version(rowId,cell.fieldId,version);
+    check(Array.isArray(effectiveEdits) && (!atVersion.required || state.present));
     const receipt = decisions.get(version);
     if (receipt) {
       check(receipt.proposalId === proposalId && receipt.revision === revision);
@@ -204,10 +222,10 @@ function validateCell(types, binding, cell, current) {
       check(proposalId === undefined && revision === undefined &&
         version === 1 && kind === 'initialize');
     }
-    if (state.present) validate(types,binding,state.value);
+    if (state.present) validate(types,atVersion,state.value);
     if (kind === 'edit') {
       check(prior.present && state.present &&
-        equal(replay(types,binding,prior.value,effectiveEdits),state.value));
+        equal(replay(types,atVersion,prior.value,effectiveEdits),state.value));
     } else {
       check(!effectiveEdits.length && (kind === 'initialize' ? !prior.present && state.present :
         kind === 'clear' && prior.present && !state.present));
@@ -223,11 +241,12 @@ function validateCell(types, binding, cell, current) {
 export async function importHistory(db, types, table) {
   const fields = new Map(table.fields.map(f => [f.id, f.typeRef]));
   checkProposalEvents(table);
+  const timeline = fieldTimeline(table.fields,table.changes,types);
   for (const row of table.rows) {
     const remaining = new Set(fields.keys());
     for (const cell of row.histories) {
       check(remaining.delete(cell.fieldId));
-      const history = validateCell(types, fields.get(cell.fieldId), cell, rowState(row.values,cell.fieldId));
+      const history = validateCell(types, fields.get(cell.fieldId), cell, rowState(row.values,cell.fieldId),timeline,row.id);
       let previous = empty;
       for (const {version,...transition} of history) {
         await saveVersion(db,row.id,cell.fieldId,version,previous,transition);
@@ -235,9 +254,9 @@ export async function importHistory(db, types, table) {
       }
       for (const p of cell.proposals) {
         await db.query(
-          `INSERT INTO pims_proposals (table_id,row_id,field_id,proposal_id,revision,author,submission,decision)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [table.id,row.id,cell.fieldId,p.proposalId,p.revision,p.author,p.submission,p.decision]);
+          `INSERT INTO pims_proposals (table_id,row_id,field_id,proposal_id,revision,author,submission,decision,execution)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [table.id,row.id,cell.fieldId,p.proposalId,p.revision,p.author,p.submission,p.decision,p.execution??null]);
       }
     }
     check(remaining.size === 0);

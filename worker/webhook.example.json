@@ -1,0 +1,14 @@
+{
+  "origin": "https://pims.example.org",
+  "methods": [
+    {
+      "methodId": "60468cd9-3b19-410b-8b67-12e3cad99451",
+      "endpoints": {
+        "Office": {
+          "url": "https://receiver.example.org/pims",
+          "secretEnv": "PIMS_WEBHOOK_OFFICE"
+        }
+      }
+    }
+  ]
+}

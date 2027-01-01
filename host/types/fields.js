@@ -1,5 +1,5 @@
 import { isDeepStrictEqual as equal } from 'node:util';
-import { invalid, conflict } from '../errors.js';
+import { ApiError, invalid, conflict } from '../errors.js';
 import { binding as bindingSchema } from '../contract.js';
 import { matchesSchema } from './schema.js';
 import resultSchema from './resolutions.schema.json' with {type:'json'};
@@ -13,7 +13,10 @@ export const empty = { present: false };
 function run(types, binding, operation, ...args) {
   try {
     return types.run(binding.pin, operation, ...args);
-  } catch {
+  } catch (err) {
+    if ((operation === 'interpret' || operation === 'validate') && err?.code === 'type_rejected') {
+      throw new ApiError(400, 'type_rejected', err.message);
+    }
     throw invalid('The pinned type could not perform ' + operation + ' with these arguments.');
   }
 }
@@ -48,10 +51,14 @@ export function validate(types, binding, value) {
 }
 
 function validateValue(types, binding, value, schema) {
-  if (!matchesSchema(schema, value)) throw invalid('The value violates the configured schema.');
-  if (run(types, binding, 'validate', value, binding.settings) !== true) {
-    throw invalid('The value violates the pinned type or its settings.');
+  const explain = types.reportsRejections?.(binding.pin);
+  const conforms = matchesSchema(schema, value);
+  if (conforms || explain) {
+    // Only a package that opted in receives the optional diagnostic flag.
+    const valid = run(types, binding, 'validate', value, binding.settings, ...(explain ? [true] : []));
+    if (valid !== true) throw invalid('The value violates the pinned type or its settings.');
   }
+  if (!conforms) throw invalid('The value violates the configured schema.');
 }
 
 export function validateRow(types, fields, values) {
@@ -89,6 +96,9 @@ export function interpret(types, binding, base, request) {
   const edits = [], inputIndices = [];
   let value = base.value;
   for (const [index,input] of request.inputs.entries()) {
+    if (types.matchesInput?.(binding.pin, input) === false) {
+      throw invalid('The named input violates the declared operation schema.');
+    }
     const result = run(types, binding, 'interpret', value, input, binding.settings);
     if (expanded && (!object(result) || !only(result,['operations']) ||
         !Array.isArray(result.operations) || !result.operations.length)) {
@@ -253,7 +263,7 @@ export function legacyConflict(types, binding, head, submission, preview, action
   return { candidate: submission.proposed, effectiveEdits: edits };
 }
 
-export function resolution(types, binding, head, submission, preview, request) {
+export function resolution(types, binding, head, submission, preview, request, policy=binding.approval) {
   // A null selection changes who must choose, never which outcomes exist.
   if ((preview.resolutions || preview.requiresFreshBase) &&
       !['choose','approve','automatic'].includes(request.action)) {
@@ -272,7 +282,7 @@ export function resolution(types, binding, head, submission, preview, request) {
     if (preview.requiresFreshBase) throw conflict('Return this proposal for a fresh revision.');
     throw conflict('Select an explicit resolution or return the proposal.');
   }
-  if (request.action === 'automatic' && !canAutoApprove(binding.approval,preview)) {
+  if (request.action === 'automatic' && !canAutoApprove(policy,preview)) {
     throw conflict('The selected resolution requires approval.');
   }
   if (!preview.resolutions) return preview;

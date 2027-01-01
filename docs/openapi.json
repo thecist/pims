@@ -163,6 +163,49 @@
         ],
         "additionalProperties": false
       },
+      "InputStandards": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "pims.inputs.v1"
+            ]
+          },
+          "standards": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "definitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "record": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "signature": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "record",
+                "signature"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "format",
+          "standards",
+          "definitions"
+        ],
+        "additionalProperties": false
+      },
       "Installation": {
         "type": "object",
         "properties": {
@@ -190,6 +233,40 @@
           "settingsSchema": {
             "type": "object",
             "additionalProperties": true
+          },
+          "standards": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "standardsDigest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "digest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "digest"
+              ],
+              "additionalProperties": false
+            }
           },
           "mergeFormat": {
             "type": "string",
@@ -384,6 +461,12 @@
             "items": {
               "$ref": "#/components/schemas/Receipt"
             }
+          },
+          "valueLength": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Optional type count of state.value at this version. An absent value has no count."
           }
         },
         "required": [
@@ -409,6 +492,37 @@
           "author": {
             "type": "object",
             "additionalProperties": true
+          },
+          "registration": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160,
+                "pattern": "\\S"
+              },
+              "invocationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "invocationId"
+            ],
+            "additionalProperties": false
+          },
+          "proposedLength": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Optional type count of submission.proposed.value for this revision on submission. The committed value can differ."
           },
           "submission": {
             "type": "object",
@@ -558,9 +672,22 @@
           },
           "permission": {
             "type": "string",
-            "enum": [
-              "read:view",
-              "write:view"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "read:view",
+                  "write:view"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^run:action:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              },
+              {
+                "type": "string",
+                "pattern": "^deliver:method:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+              }
             ]
           },
           "effect": {
@@ -649,9 +776,22 @@
                         },
                         "permission": {
                           "type": "string",
-                          "enum": [
-                            "read:view",
-                            "write:view"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "read:view",
+                                "write:view"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^run:action:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^deliver:method:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                            }
                           ]
                         },
                         "effect": {
@@ -690,9 +830,22 @@
                         },
                         "permission": {
                           "type": "string",
-                          "enum": [
-                            "read:view",
-                            "write:view"
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "read:view",
+                                "write:view"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^run:action:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^deliver:method:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                            }
                           ]
                         },
                         "effect": {
@@ -1058,6 +1211,370 @@
               "pims.workspace.v3"
             ]
           },
+          "actions": {
+            "type": "object",
+            "properties": {
+              "packages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "digest": {
+                      "type": "string",
+                      "pattern": "^sha256:[0-9a-f]{64}$"
+                    },
+                    "package": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160,
+                          "pattern": "\\S"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "operation": {
+                          "type": "string"
+                        },
+                        "capabilities": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "propose:cell",
+                              "preview:cell"
+                            ]
+                          },
+                          "enum": [
+                            [
+                              "propose:cell"
+                            ],
+                            [
+                              "propose:cell",
+                              "preview:cell"
+                            ]
+                          ],
+                          "description": "Declare propose:cell first. Add preview:cell second to export decide(change, inputs, context)."
+                        },
+                        "inputs": {
+                          "type": "object",
+                          "additionalProperties": true
+                        },
+                        "source": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 32768
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "version",
+                        "operation",
+                        "capabilities",
+                        "inputs",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "digest",
+                    "package"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "registrations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tableId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160,
+                      "pattern": "\\S"
+                    },
+                    "packageId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "config": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "fieldId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "bindings": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "source": {
+                                        "type": "string",
+                                        "enum": [
+                                          "caller"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "source"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "source": {
+                                        "type": "string",
+                                        "enum": [
+                                          "fixed"
+                                        ]
+                                      },
+                                      "value": {}
+                                    },
+                                    "required": [
+                                      "source",
+                                      "value"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "source": {
+                                        "type": "string",
+                                        "enum": [
+                                          "record"
+                                        ]
+                                      },
+                                      "fieldId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "path": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "maxItems": 5
+                                      }
+                                    },
+                                    "required": [
+                                      "source",
+                                      "fieldId",
+                                      "path"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "rowId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "approval": {
+                              "type": "object",
+                              "properties": {
+                                "automatic": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "Apply",
+                                      "Partial",
+                                      "Return"
+                                    ]
+                                  },
+                                  "uniqueItems": true,
+                                  "maxItems": 3
+                                }
+                              },
+                              "required": [
+                                "automatic"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Owner only. Omit to inherit current field approval. An empty automatic list always requires review."
+                            }
+                          },
+                          "required": [
+                            "fieldId",
+                            "bindings",
+                            "rowId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "fieldId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "bindings": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "source": {
+                                        "type": "string",
+                                        "enum": [
+                                          "caller"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "source"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "source": {
+                                        "type": "string",
+                                        "enum": [
+                                          "fixed"
+                                        ]
+                                      },
+                                      "value": {}
+                                    },
+                                    "required": [
+                                      "source",
+                                      "value"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "source": {
+                                        "type": "string",
+                                        "enum": [
+                                          "record"
+                                        ]
+                                      },
+                                      "fieldId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "path": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "maxItems": 5
+                                      }
+                                    },
+                                    "required": [
+                                      "source",
+                                      "fieldId",
+                                      "path"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "records": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160,
+                                    "pattern": "\\S"
+                                  },
+                                  "rowId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  }
+                                },
+                                "required": [
+                                  "label",
+                                  "rowId"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "minItems": 1,
+                              "maxItems": 100
+                            },
+                            "approval": {
+                              "type": "object",
+                              "properties": {
+                                "automatic": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "Apply",
+                                      "Partial",
+                                      "Return"
+                                    ]
+                                  },
+                                  "uniqueItems": true,
+                                  "maxItems": 3
+                                }
+                              },
+                              "required": [
+                                "automatic"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Owner only. Omit to inherit current field approval. An empty automatic list always requires review."
+                            }
+                          },
+                          "required": [
+                            "fieldId",
+                            "bindings",
+                            "records"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "tableId",
+                    "id",
+                    "name",
+                    "packageId",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "packages",
+              "registrations"
+            ],
+            "additionalProperties": false
+          },
           "workspace": {
             "$ref": "#/components/schemas/Workspace"
           },
@@ -1200,6 +1717,65 @@
                                     ],
                                     "additionalProperties": false
                                   },
+                                  "execution": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 160,
+                                        "pattern": "\\S"
+                                      },
+                                      "invocationId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "fingerprint": {
+                                        "type": "string",
+                                        "pattern": "^sha256:[0-9a-f]{64}$"
+                                      },
+                                      "approval": {
+                                        "type": "object",
+                                        "properties": {
+                                          "automatic": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "Apply",
+                                                "Partial",
+                                                "Return"
+                                              ]
+                                            },
+                                            "uniqueItems": true,
+                                            "maxItems": 3
+                                          }
+                                        },
+                                        "required": [
+                                          "automatic"
+                                        ],
+                                        "additionalProperties": false,
+                                        "description": "Owner only. Omit to inherit current field approval. An empty automatic list always requires review."
+                                      },
+                                      "reviewOnly": {
+                                        "type": "boolean",
+                                        "enum": [
+                                          true
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "invocationId",
+                                      "fingerprint"
+                                    ],
+                                    "additionalProperties": false
+                                  },
                                   "decision": {
                                     "anyOf": [
                                       {
@@ -1337,7 +1913,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "description": "Space-separated read:view (default), write:view (includes read) and manage:grants. Current rules are checked independently. A table is a view."
+            "description": "Space-separated read:view (default), write:view (includes read), manage:grants, configure:action, run:action, configure:delivery and subscribe:view. Use deliver:job alone for workers. Run and delivery grants apply to exact registrations and confer no table read access."
           },
           "resource": {
             "type": "string",
@@ -1396,6 +1972,1953 @@
     }
   },
   "paths": {
+    "/v1/tables/{tableId}/delivery-methods": {
+      "post": {
+        "summary": "Register a delivery method as owner",
+        "description": "Requires configure:delivery and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "\\S"
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S"
+                  },
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "object"
+                        ]
+                      },
+                      "additionalProperties": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "required": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,31}$"
+                        },
+                        "minItems": 1,
+                        "maxItems": 6,
+                        "uniqueItems": true
+                      },
+                      "properties": {
+                        "type": "object",
+                        "minProperties": 1,
+                        "maxProperties": 6,
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,31}$"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "string"
+                              ]
+                            },
+                            "enum": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$"
+                              },
+                              "minItems": 1,
+                              "maxItems": 32,
+                              "uniqueItems": true
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "enum"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "additionalProperties",
+                      "required",
+                      "properties"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "standard": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "\\S"
+                  }
+                },
+                "required": [
+                  "name",
+                  "description",
+                  "schema"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160,
+                      "pattern": "\\S"
+                    },
+                    "description": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S"
+                    },
+                    "schema": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "object"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        },
+                        "required": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,31}$"
+                          },
+                          "minItems": 1,
+                          "maxItems": 6,
+                          "uniqueItems": true
+                        },
+                        "properties": {
+                          "type": "object",
+                          "minProperties": 1,
+                          "maxProperties": 6,
+                          "propertyNames": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,31}$"
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "string"
+                                ]
+                              },
+                              "enum": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$"
+                                },
+                                "minItems": 1,
+                                "maxItems": 32,
+                                "uniqueItems": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "enum"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "additionalProperties",
+                        "required",
+                        "properties"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "standard": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160,
+                      "pattern": "\\S"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "description",
+                    "schema",
+                    "active"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List authorized methods. Owners can also see inactive configurations",
+        "description": "Requires read:view and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "methods": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160,
+                            "pattern": "\\S"
+                          },
+                          "description": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "pattern": "\\S"
+                          },
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "object"
+                                ]
+                              },
+                              "additionalProperties": {
+                                "type": "boolean",
+                                "enum": [
+                                  false
+                                ]
+                              },
+                              "required": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,31}$"
+                                },
+                                "minItems": 1,
+                                "maxItems": 6,
+                                "uniqueItems": true
+                              },
+                              "properties": {
+                                "type": "object",
+                                "minProperties": 1,
+                                "maxProperties": 6,
+                                "propertyNames": {
+                                  "type": "string",
+                                  "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,31}$"
+                                },
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "enum": [
+                                        "string"
+                                      ]
+                                    },
+                                    "enum": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$"
+                                      },
+                                      "minItems": 1,
+                                      "maxItems": 32,
+                                      "uniqueItems": true
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "enum"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "additionalProperties",
+                              "required",
+                              "properties"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "standard": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160,
+                            "pattern": "\\S"
+                          },
+                          "active": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "description",
+                          "schema",
+                          "active"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "methods"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/subscriptions": {
+      "post": {
+        "summary": "Subscribe to future committed cell changes with read access",
+        "description": "Requires subscribe:view and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "methodId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "fieldId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "destination": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "methodId",
+                  "destination"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "methodId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "fieldId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "destination": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "methodId",
+                    "destination"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List your own saved subscriptions with read access",
+        "description": "Requires subscribe:view and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "subscriptions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "methodId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "fieldId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "destination": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "methodId",
+                          "destination"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "subscriptions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/subscriptions/{subscriptionId}/cancel": {
+      "post": {
+        "summary": "Cancel your subscription and discard undelivered jobs",
+        "description": "Requires subscribe:view and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "subscriptionId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cancelled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "cancelled"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/delivery-methods/{methodId}/claim": {
+      "post": {
+        "summary": "Lease one opaque job for 30 seconds",
+        "description": "Requires deliver:job and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "methodId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "deliveryId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "leaseId": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          },
+                          "required": [
+                            "deliveryId",
+                            "leaseId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "job"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/delivery-methods/{methodId}/deliveries/{deliveryId}/open": {
+      "post": {
+        "summary": "Recheck access and release a committed reference once per lease",
+        "description": "Requires deliver:job and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "leaseId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "leaseId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "methodId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "deliveryId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "delivery": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "methodId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "deliveryId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "destination": {
+                              "type": "object",
+                              "additionalProperties": true
+                            },
+                            "event": {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "cell.changed"
+                                  ]
+                                },
+                                "tableId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "rowId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "fieldId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "minimum": 1
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "tableId",
+                                "rowId",
+                                "fieldId",
+                                "version"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "methodId",
+                            "deliveryId",
+                            "destination",
+                            "event"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "delivery"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/delivery-methods/{methodId}/deliveries/{deliveryId}/settle": {
+      "post": {
+        "summary": "Acknowledge or schedule another attempt for your opened job",
+        "description": "Requires deliver:job and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "leaseId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "result": {
+                    "type": "string",
+                    "enum": [
+                      "ack",
+                      "retry"
+                    ]
+                  }
+                },
+                "required": [
+                  "leaseId",
+                  "result"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "methodId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "deliveryId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "accepted"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/actions": {
+      "get": {
+        "summary": "Inspect installed actions as workspace owner",
+        "description": "Requires configure:action and current resource permission.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "packages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "digest": {
+                            "type": "string",
+                            "pattern": "^sha256:[0-9a-f]{64}$"
+                          },
+                          "package": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160,
+                                "pattern": "\\S"
+                              },
+                              "version": {
+                                "type": "string"
+                              },
+                              "operation": {
+                                "type": "string"
+                              },
+                              "capabilities": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "propose:cell",
+                                    "preview:cell"
+                                  ]
+                                },
+                                "enum": [
+                                  [
+                                    "propose:cell"
+                                  ],
+                                  [
+                                    "propose:cell",
+                                    "preview:cell"
+                                  ]
+                                ],
+                                "description": "Declare propose:cell first. Add preview:cell second to export decide(change, inputs, context)."
+                              },
+                              "inputs": {
+                                "type": "object",
+                                "additionalProperties": true
+                              },
+                              "source": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 32768
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "version",
+                              "operation",
+                              "capabilities",
+                              "inputs",
+                              "source"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "digest",
+                          "package"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "packages"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Install one immutable data action as workspace owner",
+        "description": "Requires configure:action and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "\\S"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string"
+                  },
+                  "capabilities": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "propose:cell",
+                        "preview:cell"
+                      ]
+                    },
+                    "enum": [
+                      [
+                        "propose:cell"
+                      ],
+                      [
+                        "propose:cell",
+                        "preview:cell"
+                      ]
+                    ],
+                    "description": "Declare propose:cell first. Add preview:cell second to export decide(change, inputs, context)."
+                  },
+                  "inputs": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "operation",
+                  "capabilities",
+                  "inputs",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "digest": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "digest"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/registrations": {
+      "get": {
+        "summary": "Inspect this table’s configured actions as owner",
+        "description": "Requires configure:action and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registrations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160,
+                            "pattern": "\\S"
+                          },
+                          "packageId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "config": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "fieldId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "bindings": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "oneOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "enum": [
+                                                "caller"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "source"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "enum": [
+                                                "fixed"
+                                              ]
+                                            },
+                                            "value": {}
+                                          },
+                                          "required": [
+                                            "source",
+                                            "value"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "enum": [
+                                                "record"
+                                              ]
+                                            },
+                                            "fieldId": {
+                                              "type": "string",
+                                              "format": "uuid"
+                                            },
+                                            "path": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              },
+                                              "maxItems": 5
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "fieldId",
+                                            "path"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "rowId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "approval": {
+                                    "type": "object",
+                                    "properties": {
+                                      "automatic": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "Apply",
+                                            "Partial",
+                                            "Return"
+                                          ]
+                                        },
+                                        "uniqueItems": true,
+                                        "maxItems": 3
+                                      }
+                                    },
+                                    "required": [
+                                      "automatic"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "Owner only. Omit to inherit current field approval. An empty automatic list always requires review."
+                                  }
+                                },
+                                "required": [
+                                  "fieldId",
+                                  "bindings",
+                                  "rowId"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "fieldId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "bindings": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "oneOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "enum": [
+                                                "caller"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "source"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "enum": [
+                                                "fixed"
+                                              ]
+                                            },
+                                            "value": {}
+                                          },
+                                          "required": [
+                                            "source",
+                                            "value"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "source": {
+                                              "type": "string",
+                                              "enum": [
+                                                "record"
+                                              ]
+                                            },
+                                            "fieldId": {
+                                              "type": "string",
+                                              "format": "uuid"
+                                            },
+                                            "path": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              },
+                                              "maxItems": 5
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "fieldId",
+                                            "path"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "records": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 160,
+                                          "pattern": "\\S"
+                                        },
+                                        "rowId": {
+                                          "type": "string",
+                                          "format": "uuid"
+                                        }
+                                      },
+                                      "required": [
+                                        "label",
+                                        "rowId"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "minItems": 1,
+                                    "maxItems": 100
+                                  },
+                                  "approval": {
+                                    "type": "object",
+                                    "properties": {
+                                      "automatic": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "Apply",
+                                            "Partial",
+                                            "Return"
+                                          ]
+                                        },
+                                        "uniqueItems": true,
+                                        "maxItems": 3
+                                      }
+                                    },
+                                    "required": [
+                                      "automatic"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "Owner only. Omit to inherit current field approval. An empty automatic list always requires review."
+                                  }
+                                },
+                                "required": [
+                                  "fieldId",
+                                  "bindings",
+                                  "records"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "packageId",
+                          "config"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "registrations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Bind an installed action to selected records and one target field",
+        "description": "Requires configure:action and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "packageId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160,
+                        "pattern": "\\S"
+                      },
+                      "fieldId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "bindings": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "caller"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "source"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "fixed"
+                                  ]
+                                },
+                                "value": {}
+                              },
+                              "required": [
+                                "source",
+                                "value"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "record"
+                                  ]
+                                },
+                                "fieldId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "path": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "maxItems": 5
+                                }
+                              },
+                              "required": [
+                                "source",
+                                "fieldId",
+                                "path"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "rowId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": "object",
+                        "properties": {
+                          "automatic": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "Apply",
+                                "Partial",
+                                "Return"
+                              ]
+                            },
+                            "uniqueItems": true,
+                            "maxItems": 3
+                          }
+                        },
+                        "required": [
+                          "automatic"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Owner only. Omit to inherit current field approval. An empty automatic list always requires review."
+                      }
+                    },
+                    "required": [
+                      "packageId",
+                      "name",
+                      "fieldId",
+                      "bindings",
+                      "rowId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "packageId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160,
+                        "pattern": "\\S"
+                      },
+                      "fieldId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "bindings": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "caller"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "source"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "fixed"
+                                  ]
+                                },
+                                "value": {}
+                              },
+                              "required": [
+                                "source",
+                                "value"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "record"
+                                  ]
+                                },
+                                "fieldId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "path": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "maxItems": 5
+                                }
+                              },
+                              "required": [
+                                "source",
+                                "fieldId",
+                                "path"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "records": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160,
+                              "pattern": "\\S"
+                            },
+                            "rowId": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "rowId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 1,
+                        "maxItems": 100
+                      },
+                      "approval": {
+                        "type": "object",
+                        "properties": {
+                          "automatic": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "Apply",
+                                "Partial",
+                                "Return"
+                              ]
+                            },
+                            "uniqueItems": true,
+                            "maxItems": 3
+                          }
+                        },
+                        "required": [
+                          "automatic"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Owner only. Omit to inherit current field approval. An empty automatic list always requires review."
+                      }
+                    },
+                    "required": [
+                      "packageId",
+                      "name",
+                      "fieldId",
+                      "bindings",
+                      "records"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160,
+                      "pattern": "\\S"
+                    },
+                    "inputSchema": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "inputSchema"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/registrations": {
+      "get": {
+        "summary": "Discover only runnable behaviors and caller inputs",
+        "description": "Requires run:action and current resource permission.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registrations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160,
+                            "pattern": "\\S"
+                          },
+                          "inputSchema": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "inputSchema"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "registrations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/registrations/{registrationId}/run": {
+      "post": {
+        "summary": "Submit one typed operation under an exact action grant",
+        "description": "Requires run:action and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invocationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "inputs": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "invocationId",
+                  "inputs"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "registrationId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "invocationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "accepted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "invocationId",
+                    "accepted"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/types": {
       "get": {
         "summary": "List the verified releases and their settings schemas",
@@ -1417,6 +3940,93 @@
                   },
                   "required": [
                     "packages"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/types/standards": {
+      "post": {
+        "summary": "Read the installed input definitions for an exact release",
+        "description": "Requires read:view and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pin": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      },
+                      "version": {
+                        "type": "string"
+                      },
+                      "digest": {
+                        "type": "string",
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      },
+                      "manifestDigest": {
+                        "type": "string",
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version",
+                      "digest",
+                      "manifestDigest"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "pin"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "bundle": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/InputStandards"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "bundle"
                   ],
                   "additionalProperties": false
                 }
@@ -1503,6 +4113,319 @@
                   },
                   "required": [
                     "valueSchema"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/rows/{rowId}/cells/{fieldId}/signals": {
+      "get": {
+        "summary": "Read short-lived signals on the current saved cell",
+        "description": "Requires read:view and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "rowId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "fieldId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "signals": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "caret"
+                                ]
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647
+                              },
+                              "unit": {
+                                "type": "string",
+                                "enum": [
+                                  "grapheme",
+                                  "codePoint",
+                                  "utf16"
+                                ]
+                              },
+                              "offset": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "marker": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "expiresInMs": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 4000
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "version",
+                              "unit",
+                              "offset",
+                              "marker",
+                              "expiresInMs"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "pointer"
+                                ]
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647
+                              },
+                              "x": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "y": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "marker": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "expiresInMs": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 4000
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "version",
+                              "x",
+                              "y",
+                              "marker",
+                              "expiresInMs"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "signals"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Publish a position without writing cell history",
+        "description": "Requires read:view and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "caret"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "grapheme",
+                          "codePoint",
+                          "utf16"
+                        ]
+                      },
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "version",
+                      "unit",
+                      "offset"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "pointer"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "version",
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "rowId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "fieldId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "expiresInMs": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4000
+                    }
+                  },
+                  "required": [
+                    "expiresInMs"
                   ],
                   "additionalProperties": false
                 }
@@ -2255,6 +5178,268 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Field"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/fields/{fieldId}/settings": {
+      "put": {
+        "summary": "Update compatible field settings with an exact binding precondition",
+        "description": "Requires write:view and current resource permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected": {
+                    "type": "object",
+                    "properties": {
+                      "pin": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^sha256:[0-9a-f]{64}$"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "digest": {
+                            "type": "string",
+                            "pattern": "^sha256:[0-9a-f]{64}$"
+                          },
+                          "manifestDigest": {
+                            "type": "string",
+                            "pattern": "^sha256:[0-9a-f]{64}$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "version",
+                          "digest",
+                          "manifestDigest"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "settings": {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "approval": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "manual",
+                              "automatic",
+                              "allowPartial"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "automatic": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "Apply",
+                                    "Partial",
+                                    "Return"
+                                  ]
+                                },
+                                "uniqueItems": true,
+                                "maxItems": 3
+                              }
+                            },
+                            "required": [
+                              "automatic"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "pin",
+                      "settings",
+                      "required",
+                      "approval"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "settings": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "approval": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "automatic",
+                          "allowPartial"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "automatic": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "Apply",
+                                "Partial",
+                                "Return"
+                              ]
+                            },
+                            "uniqueItems": true,
+                            "maxItems": 3
+                          }
+                        },
+                        "required": [
+                          "automatic"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "expected",
+                  "settings",
+                  "required",
+                  "approval"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "fieldId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Field"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tables/{tableId}/review": {
+      "get": {
+        "summary": "List owner-visible proposal counts by cell",
+        "description": "Requires write:view and current resource permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "tableId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cells": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rowId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "fieldId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "total": {
+                            "type": "integer"
+                          },
+                          "pending": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "rowId",
+                          "fieldId",
+                          "total",
+                          "pending"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "cells"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }

@@ -1,9 +1,11 @@
+import { trustedPairs } from './config.js';
 import { randomUUID } from 'node:crypto';
 import { approvalLink, requireApproval, verifyDecision } from './approval.js';
 import { hasScope } from './auth.js';
 import { conflict, forbidden, hidden, invalid } from './errors.js';
 import { uuid } from './ids.js';
 import { record } from './cells.js';
+import { pruneDeliveries } from './delivery-queue.js';
 import { applyGroup, checkName, groupChange, groupNames, groups } from './groups.js';
 
 function deadline(value, now) {
@@ -91,6 +93,22 @@ async function resolveScope(db,resource,workspaceId,session,input) {
   }
   const names = await groupNames(db,workspaceId,grants.map(g=>g.groupId).filter(Boolean));
   for (const g of grants) if (g.groupId) g.groupName = names.get(g.groupId);
+  // One immutable registration, never a wildcard over future installations.
+  for (const g of grants) if (g.permission.startsWith('run:action:')) {
+    if (!resource.tableId) throw invalid('Grant execution on one view registration.');
+    const {rows:[reg]}=await db.query('SELECT name FROM pims_registrations WHERE table_id=$1 AND id=$2',
+      [resource.tableId,uuid(g.permission.slice(11))]);
+    if (!reg) throw invalid('Choose a registration on this view.');
+    g.registrationName=reg.name;
+  }
+  for (const g of grants) if (g.permission.startsWith('deliver:method:')) {
+    if (!resource.tableId || (g.groupId && g.effect==='allow'))
+      throw invalid('Authorize one provider identity for a delivery method on this view.');
+    const {rows:[method]}=await db.query('SELECT name FROM pims_delivery_methods WHERE table_id=$1 AND id=$2',
+      [resource.tableId,uuid(g.permission.slice('deliver:method:'.length))]);
+    if (!method) throw invalid('Choose a delivery method on this view.');
+    g.registrationName=method.name;
+  }
   return {action,grants,useBefore};
 }
 
@@ -137,15 +155,15 @@ export function sharingStatus(store,session,params) {
 // The signed receipt records a decision. Only the initiating session can apply it.
 export async function receiveDecision(store,config,receipt) {
   const decision = await verifyDecision(config,receipt);
-  const {workspaceId,identity} = store.config;
+  const {workspaceId} = store.config;
   return store.transaction(async db=>{
     const {rows:[row]} = await db.query(
       `SELECT r.*,s.issuer,s.subject,s.scopes,s.table_id AS "tableId",s.view_id AS "viewId",
               statement_timestamp() AS checked
        FROM pims_sharing_requests r JOIN pims_sessions s ON s.digest=r.session_digest
        WHERE r.id=$1 AND r.request_digest=$2 AND s.workspace_id=$3
-       AND s.issuer=$4 AND s.audience=$5 AND s.expires_at>statement_timestamp() FOR UPDATE OF r`,
-      [decision.id,decision.digest,workspaceId,identity.issuer,identity.audience]);
+       AND (s.issuer,s.audience) IN (SELECT * FROM unnest($4::text[], $5::text[])) AND s.expires_at>statement_timestamp() FOR UPDATE OF r`,
+      [decision.id,decision.digest,workspaceId,...trustedPairs(store.config)]);
     if (!row || !hasScope(row,'manage:grants') ||
         row.issuer!==decision.issuer || row.subject!==decision.subject) throw forbidden();
     if (state(row,row.checked)!=='pending') throw conflict('Request is no longer pending.');
@@ -212,6 +230,9 @@ export function applySharing(store,config,session,params) {
     if (status!=='approved') throw conflict('Request is no longer usable.');
     await db.query("UPDATE pims_sharing_requests SET status='applied' WHERE id=$1",[row.id]);
     const {action,grants} = row.scope;
+    // Drop pending work on either side of the change, including expired rights
+    // about to be replaced. A later regrant must not revive suppressed jobs.
+    await pruneDeliveries(db,store.config.workspaceId,resource.tableId);
     if (['grant','revoke'].includes(action)) {
       if (await applyRules(db,resource,session,row.scope)) {
         if (resource.tableId) await record(db,resource.tableId,{kind:'permissions'});
@@ -222,6 +243,7 @@ export function applySharing(store,config,session,params) {
       if (grants.some(g=>!g.tableId)) await notifyWorkspace(db,resource.id);
       else for (const id of new Set(grants.map(g=>g.tableId))) await record(db,id,{kind:'permissions'});
     } else throw forbidden();
+    await pruneDeliveries(db,store.config.workspaceId,resource.tableId);
     return {id:row.id,status:'applied'};
   });
 }

@@ -1,0 +1,8 @@
+{
+  "name":"LogTime",
+  "version":"1.0.0",
+  "capabilities":["propose:cell"],
+  "operation":"adjust",
+  "inputs":{"minutes":{"type":"integer","minimum":1,"maximum":60}},
+  "source":"export default function run({minutes}) { return {kind:'adjust', milliseconds:minutes * 60000} }"
+}

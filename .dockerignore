@@ -8,3 +8,5 @@ node_modules
 .pims
 test-results
 coverage
+*.sqlite
+*.sqlite-*

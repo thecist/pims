@@ -5,12 +5,17 @@ import swagger from '@fastify/swagger';
 import { readFileSync } from 'node:fs';
 import { authorize, bearerDigest, exchange, verifier } from './auth.js';
 import { obj, array, ref, id, name, attrs, schemas, binding, pin, cellParams } from './contract.js';
+import { deliveryRoutes } from './delivery.js';
 import { approvalConfig } from './approval.js';
 import { listGrants, listGroups, requestSharing, sharingStatus, receiveDecision, applySharing } from './sharing.js';
 import { describeType } from './types/fields.js';
 import { cellRequest, changes } from './cells.js';
+import { configureField, reviewIndex } from './field-settings.js';
 import { references } from './ids.js';
-import { ApiError } from './errors.js';
+import { ApiError, invalid } from './errors.js';
+import { signalRoutes } from './signals.js';
+import { actionPackage, registrationInput, visibleRegistration, storedRegistration, storedAction } from './contract.js';
+import { manage as manageActions, register, discover, invoke } from './actions/registry.js';
 
 const docs = readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8');
 
@@ -107,13 +112,38 @@ export async function buildApp(config, store, types) {
   const t = '/v1/tables/:tableId';
   const params = obj({ tableId: id });
   const table = { params };
+  const configure='configure:action',execute='run:action',none=obj({});
+  deliveryRoutes(route,store);
+  route('GET','/v1/actions','Inspect installed actions as workspace owner',configure,{querystring:none},
+    200,obj({packages:array(storedAction)}),r=>manageActions(store,r.principal));
+  route('POST','/v1/actions','Install one immutable data action as workspace owner',configure,
+    {body:actionPackage,querystring:none},201,obj({id,digest:{type:'string'}}),r=>manageActions(store,r.principal,r.body));
+  route('GET',t+'/registrations','Inspect this table’s configured actions as owner',configure,
+    {params,querystring:none},200,obj({registrations:array(storedRegistration)}),r=>register(store,r.principal,r.params.tableId));
+  route('POST',t+'/registrations','Bind an installed action to selected records and one target field',configure,
+    {params,body:registrationInput,querystring:none},201,visibleRegistration,r=>register(store,r.principal,r.params.tableId,r.body));
+  route('GET','/v1/registrations','Discover only runnable behaviors and caller inputs',execute,
+    {querystring:none},200,obj({registrations:array(visibleRegistration)}),r=>discover(store,r.principal));
+  route('POST','/v1/registrations/:registrationId/run','Submit one typed operation under an exact action grant',execute,
+    {params:obj({registrationId:id}),querystring:none,body:obj({invocationId:id,inputs:attrs})},
+    200,obj({invocationId:id,accepted:{type:'boolean'}}),r=>invoke(store,types,r.principal,r.params.registrationId,r.body));
   route('GET', '/v1/types', 'List the verified releases and their settings schemas', read,
     {}, 200, obj({ packages: array(ref('Installation')) }),
     () => ({ packages: types?.receipt.packages ?? [] }));
+  route('POST', '/v1/types/standards', 'Read the installed input definitions for an exact release', read,
+    { body: obj({ pin }) }, 200, obj({ bundle: { anyOf: [ref('InputStandards'), { type: 'null' }] } }),
+    r => {
+      const { pin } = r.body;
+      if (!types?.receipt.packages.some(p => Object.keys(pin).every(key => p[key] === pin[key]))) {
+        throw invalid('An exact installed type pin is required.');
+      }
+      return { bundle: types.standards(pin) };
+    });
   route('POST', '/v1/types/describe', 'Describe a configured API 2 value', read,
     { body: obj({ pin, settings: attrs }) }, 200, obj({ valueSchema: attrs }),
     r => ({ valueSchema: describeType(types, r.body) }));
   const cell = t + '/rows/:rowId/cells/:fieldId';
+  signalRoutes(app,route,store,cell);
   const action = operation => r => cellRequest(store, types, r.principal, r.params, operation, references(r.body));
   route('GET', cell, 'Read the cell history and visible proposal revisions', read,
     { params: cellParams }, 200, ref('Cell'), action('read'));
@@ -199,6 +229,13 @@ export async function buildApp(config, store, types) {
     ref('Field'),
     (r) => store.editField(r.principal, r.params.tableId, r.params.fieldId, r.body)
   );
+  route('PUT', t + '/fields/:fieldId/settings', 'Update compatible field settings with an exact binding precondition', write,
+    {params:obj({tableId:id,fieldId:id}),body:obj({expected:binding,settings:attrs,
+      required:{type:'boolean'},approval:binding.properties.approval})}, 200, ref('Field'),
+    r=>configureField(store,r.principal,r.params,r.body));
+  route('GET', t + '/review', 'List owner-visible proposal counts by cell', write,
+    table, 200, obj({cells:array(obj({rowId:id,fieldId:id,total:{type:'integer'},pending:{type:'integer'}}))}),
+    r=>reviewIndex(store,r.principal,r.params.tableId));
   route(
     'GET',
     t + '/rows',

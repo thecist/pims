@@ -335,6 +335,152 @@ async function mount(directory, releases, filename = 'types.lock.json') {
   return (await loadTypes(directory)).receipt;
 }
 
+function inputBundle(options = {}) {
+  const key = generateKeyPairSync('ed25519');
+  const id = 'example.counter.add@1';
+  const before = 2;
+  const op = signed({
+    format: 'pims.operation.v1', id, publicKey: publicKey(key), behavior: 'Add amount.',
+    inputSchema: { $schema: dialect, type: 'object', additionalProperties: false,
+      properties: { kind: { const: 'add' }, amount: { type: 'integer' } }, required: ['kind','amount'] },
+    cases: [
+      { before, input: { amount: 3, kind: 'add' }, after: 5 },
+      { before, input: { kind: 'add', amount: '3' }, reject: true }
+    ], ...options
+  }, key);
+  const group = signed({
+    format: 'pims.group.v1', id: 'example.counter.edit@1', publicKey: publicKey(key),
+    behavior: 'All counter edits.', members: [{ id, digest: sha256(encode(op)) }]
+  }, key);
+  return { format: 'pims.inputs.v1', standards: [group.record.id], definitions: [op, group] };
+}
+const counter = source.replace('return { input, calls: calls() };',
+  'if (!Number.isInteger(input.amount)) throw Error(); return { input: input.amount };');
+
+test('INPUT-05 download the exact signed group using read access alone, even without a registry', async t => {
+  const dir = workingDirectory(t);
+  const bundle = inputBundle();
+  const r = await release(dir, { code: counter, metadata: { pimsStandards: bundle, pimsStandardSettings:{limit:12} } });
+  const old = await release(dir);
+  const receipt = await mount(dir, [r, old]);
+  const types = await loadTypes(dir, receipt.fingerprint);
+  const item = receipt.packages.find(p => p.id === r.pin.id);
+  const {inspectStandards} = await import('../host/types/standards.js');
+  const examples = bundle.definitions[0].record.cases;
+  assert.equal(inspectStandards(inputBundle({cases:examples})).operations.length,1);
+  assert.throws(()=>inspectStandards(inputBundle({cases:examples.map(c=>({...c,settings:null}))})),/example/);
+  assert.deepEqual(item.standards, bundle.standards);
+  assert.deepEqual(item.operations, [{ id:'example.counter.add@1', kind:'add',
+    digest:sha256(encode(bundle.definitions[0])) }]);
+  assert.equal(item.standardsDigest, sha256(encode(bundle)));
+  const binding = {pin:r.pin, settings:{limit:12}};
+  const input = {amount:3, kind:'add'};
+  assert.equal(interpret(types,binding,present(2),{inputs:[input]}).proposed.value, 5);
+  assert.throws(() => interpret(types,binding,present(2),{inputs:[{...input, extra:true}]}), /schema/);
+  assert.equal(interpret(types,binding,present(2),{inputs:[{amount:2}]}).proposed.value, 4);
+  const { buildApp } = await import('../host/app.js');
+  const scopes = [];
+  const app = await buildApp({identity:{jwksUrl:'https://issuer.example/keys'}},
+    {session: async () => ({scopes})}, types);
+  t.after(() => app.close());
+  const headers = {authorization:'Bearer ' + 'a'.repeat(43)};
+  const get = (pin, auth = headers) => app.inject({method:'POST',url:'/v1/types/standards',
+    headers:auth, payload:{pin}});
+  assert.equal((await get(r.pin, {})).statusCode, 401);
+  assert.equal((await get(r.pin)).statusCode, 403);
+  scopes.push('read:view');
+  assert.deepEqual((await app.inject({url:'/v1/types', headers})).json().packages, receipt.packages);
+  assert.deepEqual((await get(r.pin)).json(), {bundle});
+  assert.deepEqual((await get(old.pin)).json(), {bundle:null});
+  assert.equal((await get({...r.pin, digest:old.pin.digest})).statusCode, 400);
+  assert.deepEqual((await get(r.pin)).json(), {bundle});
+});
+
+test('INPUT-07 reject altered definitions, missing members and incorrect behavior before activation', async t => {
+  const broken = [
+    b => { b.definitions[0].record.behavior += '!'; },
+    b => { b.definitions.shift(); },
+    b => { b.definitions[0] = inputBundle().definitions[0]; },
+    b => { b.definitions.push(b.definitions[0]); },
+    b => { b.standards = ['example.counter.add@1']; },
+    b => { b.standards.push('example.counter.add@2'); }
+  ];
+  async function fails(bundle, code = counter) {
+    const dir = workingDirectory(t);
+    const r = await release(dir, {metadata:{pimsStandards:bundle,pimsStandardSettings:{limit:12}}, code});
+    await assert.rejects(mount(dir,[r],'types.lock.json.pending'), /standard/i);
+  }
+  for (const change of broken) {
+    const b = inputBundle();
+    change(b);
+    await fails(b);
+  }
+  await fails(inputBundle({inputSchema:{$schema:dialect, $ref:'https://example.com/shape'}}));
+  await fails(inputBundle({id:'example.counter.add'}));
+  await fails(inputBundle({cases:[]}));
+  const wrongIntent = inputBundle().definitions[0].record.cases;
+  wrongIntent[0].edits = [{input:4}];
+  await fails(inputBundle({cases:wrongIntent}));
+  const ambiguous = inputBundle();
+  const other = inputBundle({id:'example.counter.plus@1'}).definitions[0];
+  ambiguous.definitions.push(other);
+  ambiguous.standards.push(other.record.id);
+  await fails(ambiguous);
+  await fails(inputBundle(), counter.replace('current + edit.input','current - edit.input'));
+  await fails(inputBundle(), counter.replace('!Number.isInteger(input.amount)','false'));
+  await fails(inputBundle(), counter.replace('!Number.isInteger(input.amount)','true'));
+});
+
+test('INPUT-11 one settings object applies to the full group, including negative cases',async t=>{
+  const dir=workingDirectory(t);
+  const bundle=inputBundle();
+  const settings={limit:12};
+  const {inspectStandards,checkStandards}=await import('../host/types/standards.js');
+  for (const index of [0,1]) {
+    const cases=structuredClone(bundle.definitions[0].record.cases);
+    cases[index].settings=settings;
+    assert.throws(()=>inspectStandards(inputBundle({cases})),/example/);
+  }
+  const candidate=await release(dir,{code:counter,metadata:{pimsStandards:bundle,pimsStandardSettings:settings}});
+  await mount(dir,[candidate]);
+  const types=await loadTypes(dir);
+  assert.deepEqual(checkStandards(types,candidate.pin,bundle).settings,settings);
+  assert.deepEqual(checkStandards(types,candidate.pin,bundle,undefined,{limit:5}).settings,{limit:5});
+  assert.throws(()=>checkStandards(types,candidate.pin,bundle,undefined,{limit:4}),/example 1/);
+  for(const config of [{},null,[],{limit:'bad'},{limit:12,extra:1}]) {
+    const invalid=await release(dir,{code:counter,metadata:{pimsStandards:bundle,pimsStandardSettings:config}});
+    await assert.rejects(mount(dir,[invalid],'types.lock.json.pending'),/settings|standard/i);
+  }
+  assert.deepEqual((await loadTypes(dir)).receipt,types.receipt);
+});
+
+test('INPUT-12 only intentional type rejections convey text, faults cannot pass a rejection example',async t=>{
+  const dir=workingDirectory(t);
+  const marker={pimsRejections:'pims.rejection.v1'};
+  const reason='Choose a whole number.';
+  const make=stmt=>counter.replace('throw Error();',stmt);
+  const expected=make('throw {kind:"pims.rejection.v1",message:"'+reason+'"};');
+  const r=await release(dir,{code:expected,metadata:marker});
+  const broken=await Promise.all(['throw Error("private");','throw {kind:"other",message:"private"};',
+    'throw {kind:"pims.rejection.v1",message:"private\\nstack"};',
+    'throw {kind:"pims.rejection.v1",message:"private",stack:true};',
+    'throw {kind:"pims.rejection.v1",message:"private".repeat(100)};']
+    .map(stmt=>release(dir,{code:make(stmt),metadata:marker})));
+  const legacy=await release(dir,{code:expected});
+  await mount(dir,[r,legacy,...broken]);
+  const types=await loadTypes(dir);
+  const bad=pin=>interpret(types,{pin,settings:{limit:12}},present(2),{inputs:[{amount:'3'}]});
+  assert.throws(()=>bad(r.pin),e=>e.message===reason && e.status===400 && e.code==='type_rejected');
+  for(const item of [legacy,...broken])assert.throws(()=>bad(item.pin),
+    e=>!e.message.includes('private') && e.message!==reason && e.code!=='type_rejected');
+  const b=inputBundle();
+  const metadata={...marker,pimsStandards:b,pimsStandardSettings:{limit:12}};
+  const fault=await release(dir,{metadata,code:counter});
+  await assert.rejects(mount(dir,[fault],'types.lock.json.pending'),/example 2/);
+  const declared=await release(dir,{metadata,code:expected});
+  await mount(dir,[declared],'types.lock.json.pending');
+});
+
 test('identical bytes and repeatable host loading in either lock order', async t => {
   const dir = workingDirectory(t);
   const a = await release(dir);
@@ -574,4 +720,51 @@ test('TYPE-04 REVIEW-03 merge outcomes and choices have closed shapes before rep
   }
   assert.throws(() => evaluate({...outcomes[2],choices:[{...choice,extra:1}]}), /reconciliation/);
   assert.deepEqual({submission,history}, original);
+});
+
+test('INPUT-13 strict schemas permit one checked visible length annotation without enforcing code points',async()=>{
+  const {matchesSchema}=await import('../host/types/schema.js');
+  const base={$schema:'https://json-schema.org/draft/2020-12/schema',type:'string'};
+  const bounds={minimum:1,maximum:1,unicode:'17.0.0'};
+  const schema=overrides=>({...base,'x-pims-graphemeLength':{...bounds,...overrides}});
+  assert.ok(matchesSchema(schema({}),'👩‍💻'));
+  assert.ok(matchesSchema(schema({}),'ab')); // The type enforces length.
+  assert.equal(matchesSchema(schema({}),1),false);
+  for (const bad of [{minimum:2},{minimum:-1},{minimum:0.5},{maximum:'1'},{extra:true},{unicode:'16.0.0'}]) {
+    assert.equal(matchesSchema(schema(bad)),false);
+  }
+  assert.equal(matchesSchema({...schema({}),type:'number'}),false);
+  assert.equal(matchesSchema({...base,'x-pims-other':bounds}),false);
+  assert.equal(matchesSchema({...base,$defs:{bad:schema({minimum:2})}}),false);
+});
+
+test('INPUT-13 bounds stand alone, labels and custom measurements are optional',async()=>{
+  const {matchesSchema}=await import('../host/types/schema.js');
+  const schema=(rule,type='string')=>({$schema:'https://json-schema.org/draft/2020-12/schema',
+    type,'x-pims-length':rule});
+  assert.ok(matchesSchema(schema({maximum:0}),'still type enforced'));
+  assert.ok(matchesSchema(schema({minimum:2,unit:'tracks'},'array'),[]));
+  assert.ok(matchesSchema(schema({maximum:8,measurement:'custom.pages@2'},'object'),{}));
+  assert.ok(matchesSchema(schema({minimum:1,maximum:1,unit:'characters',measurement:'unicode-grapheme-17.0.0'}),'👩‍💻'));
+  for (const bad of [null,[],{}, {unit:'tracks'},{maximum:-1},{maximum:0.5},{minimum:2,maximum:1},
+    {maximum:'1'},{maximum:2**53},{minimum:0,unit:' '},{maximum:1,unit:7},
+    {maximum:1,measurement:'a\nb'},{maximum:1,measurement:{}},{maximum:1,extra:true}]) {
+    assert.equal(matchesSchema(schema(bad)),false,JSON.stringify(bad));
+  }
+  assert.equal(matchesSchema({...schema({minimum:1}),$defs:{unused:schema({maximum:-1})}}),false);
+});
+
+test('INPUT-13 optional sandboxed length uses the signed type with its settings and cannot break a read',async t=>{
+  const dir=workingDirectory(t);
+  const method=body=>release(dir,{code:source.replace('export default {',
+    'export default {measureLength(value,settings){'+body+'},')});
+  const good=await method('return value+settings.limit;');
+  const bad=await Promise.all([release(dir),...['return -1;','return 0.5;','return "3";',
+    'throw Error("private");','return 2**53;','return {count:3};'].map(method)]);
+  await mount(dir,[good,...bad]);
+  const types=await loadTypes(dir);
+  assert.equal(types.measureLength(good.pin,2,{limit:4}),6);
+  assert.equal(types.measureLength(good.pin,0,{limit:0}),0);
+  for(const {pin} of bad) assert.equal(types.measureLength(pin,2,{limit:4}),undefined);
+  assert.throws(()=>types.measureLength({...good.pin,digest:bad[0].pin.digest},2,{limit:4}),/Exact type/);
 });
