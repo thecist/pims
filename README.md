@@ -1,5 +1,7 @@
 # PIMS host
 
+See [configured actions, events and signals](docs/actions.md) for the LogTime walkthrough, [owner approval and previews](docs/actions.md#choose-approval-for-one-registration) and migration requirements. This development build uses storage format 8. See [subscriptions and webhook delivery](docs/delivery.md) for a walkthrough. Keep older hosts off the upgraded database. Interactive use requires a real configured identity provider.
+
 PIMS serves the host API for workspaces, tables, views and access grants. Attach PostgreSQL once and create logical tables in a workspace. Each table has its own fields, default view, rows and direct grants. A replacement host can recover them using the same configuration and storage credential.
 
 Start with the [host guide](host/README.md) or [follow a write through the API](docs/code-tour.md). This checkout runs independently of the other projects.
@@ -92,6 +94,26 @@ PostgreSQL-specific storage and transactions live in [the adapter](host/store.js
 
 The exchange accepts an externally signed RS256 JWT issued for this host. The issuer, audience and JWKS URL come from the host config. Request operation scopes in the form body and optionally bind the session to `urn:pims:table:<table-id>`. The issued session expires within 15 minutes or at the upstream expiry, whichever comes first. [Token exchange standard](https://www.rfc-editor.org/rfc/rfc8693.html)
 
+### Trusting more than one issuer
+
+Set `issuers` in [the host configuration](config/host.example.json). Begin with one entry. Add a separate entry for each trusted signing authority and set `ownerIssuer` to the exact issuer of the subject you pass to bootstrap when the list has multiple entries.
+
+```json
+{
+  "ownerIssuer": "https://one.example/",
+  "issuers": [
+    { "issuer": "https://one.example/", "jwksUrl": "https://one.example/keys", "audience": "first-client", "tokenUse": "id" },
+    { "issuer": "https://two.example/", "jwksUrl": "https://two.example/keys", "audience": "second-client" }
+  ]
+}
+```
+
+The legacy `identity` object still works alone. To migrate, put the object unchanged in the array and remove `identity`. Keep the exact issuer spelling, including any trailing slash. Empty lists, duplicate issuers and mixed formats fail startup. The token can only select a configured entry. PIMS verifies RS256 against that entry’s keys and checks its exact issuer, audience, expiry, subject and any configured `tokenUse`. A provider that issues multiple JWT kinds should distinguish ID tokens by audience or use `tokenUse: "id"` when supported.
+
+Restart the host after editing its config. A session requires its original issuer and audience pair to remain trusted. Removing the pair blocks its use. It does not erase database records. Restoring the pair before the original deadline can make the session usable again. End individual sessions explicitly where needed. Adding an issuer neither links people with matching subjects nor changes ownership, group membership or grants. Subject-only sharing still refers to the acting owner’s issuer. An additional login therefore starts without access to private resources unless authorized independently.
+
+PIMS receives a signed proof. External login pages, provider selection, refresh tokens and renewal limits belong to the client and provider. A service that only forwards another provider’s proof needs no issuer entry of its own. Configure whoever signs the proof PIMS actually receives. Every exchange creates a separate scoped session. An independent approval stays with the session that opened it.
+
 Moving to another compatible host takes four steps.
 
 1. As the source owner, GET `/v1/workspace/export` with a `read:view` session. The manifest contains workspace, table, field, view and row IDs, definitions and values.
@@ -105,7 +127,7 @@ The `pims.workspace.v3` manifest carries complete cell histories, proposal revis
 
 Use this path on a Docker-capable Linux VM with a DNS name pointed at it. Allow inbound TCP 80 and 443 for the HTTPS gateway. Supply a reachable PostgreSQL service, the provider’s TLS trust configuration, a trusted issuer with an RS256 JWKS endpoint, and the verified subject of the first owner. The local demo’s database and signer have their own development-only Compose configuration.
 
-1. Copy `config/host.example.json` to `config/local.host.json`. Choose the workspace UUID once and retain it across deployments. A new workspace ID can be generated with `node -p "crypto.randomUUID()"`. Set the real issuer, audience and JWKS URL. Browser renderers from any origin can use the bearer API. Existing configs may remove the obsolete `rendererOrigins` setting.
+1. Copy `config/host.example.json` to `config/local.host.json`. Choose the workspace UUID once and retain it across deployments. A new workspace ID can be generated with `node -p "crypto.randomUUID()"`. Set each real issuer, its audience and its JWKS URL. Browser renderers from any origin can use the bearer API. Existing configs may remove the obsolete `rendererOrigins` setting.
 2. Supply `PIMS_DOMAIN` and `PIMS_DATABASE_URL` in the deployment environment or in a private `.env.host` file readable by the operator. The JSON config names the environment variable that holds the storage credential. Use the provider’s CA and server identity verification, such as `sslmode=verify-full`. Keep private CA material outside Git and mount it into the host if your provider requires it.
 3. The bootstrap connection needs permission to create the PIMS objects in a dedicated database or schema. A separate runtime login can use schema usage and table privileges for the adapter’s reads and writes. Select that credential after bootstrap. Use the same search path for both logins.
 4. On the VM, replace `VERIFIED_OWNER_SUBJECT` below with the subject identifier supplied by the issuer. Bootstrap is repeatable for the same owner. It rejects an attempt to replace an existing owner.

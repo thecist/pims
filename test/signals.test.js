@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {isolatedStore,session,request,readings,addReadingField,grantRead,revokeRead,setReading} from './support.js';
+import {signalBoard} from '../host/signals.js';
+
+test('SIGNAL-02 cursor and hover are public only to current cell readers and leave no history',async t=>{
+  const {app}=await (await isolatedStore(t))(randomUUID(),'owner',readings().types);
+  const own=await session(app,'owner'),view=await session(app,'view','read:view'),other=await session(app,'other');
+  const {id}=await request(app,'POST','/v1/tables',own,{name:'One'},201);
+  const root='/v1/tables/'+id;
+  const field=await addReadingField(app,own,id,'Count');
+  const row=await request(app,'POST',root+'/rows',own,{values:{[field.id]:[3]}},201);
+  const cell=root+'/rows/'+row.id+'/cells/'+field.id;
+  const path=cell+'/signals', get=(who,expected=200)=>request(app,'GET',path,who,undefined,expected);
+  const send=(who,data,expected=200)=>request(app,'POST',path,who,data,expected);
+  const grant=await grantRead(app,root,own,'view');
+  const snapshot=()=>request(app,'GET','/v1/workspace/export',own);
+  const before=await snapshot();
+  const caret={kind:'caret',version:1,unit:'grapheme',offset:0};
+  const pointer={kind:'pointer',version:1,x:0.15,y:0.4};
+  await send(other,pointer,404);
+  await get(other,404);
+  await send(view,{...caret,draft:'private'},400);
+  await send(view,{...pointer,x:20},400);
+  await send(view,{...caret,version:2},409);
+  await send(view,caret);
+  await send(view,pointer);
+  const seen=await get(own);
+  assert.deepEqual(seen.signals.map(x=>x.kind).sort(),['caret','pointer']);
+  assert.ok(seen.signals.every(x=>!('issuer' in x || 'subject' in x || 'text' in x)));
+  assert.equal((await get(view)).signals.length,0);
+  assert.deepEqual(await snapshot(),before);
+  await revokeRead(app,root,own,grant.id);
+  await get(view,404);
+  assert.equal((await get(own)).signals.length,0);
+  await grantRead(app,root,own,'view');
+  await send(view,caret);
+  await setReading(app,own,cell,1,4);
+  assert.equal((await get(own)).signals.length,0);
+  await send(view,{...pointer,version:2});
+  await request(app,'DELETE','/v1/session',view,undefined,204);
+  assert.deepEqual((await get(own)).signals,[]);
+});
+
+test('SIGNAL-02 expires even without a disconnect',()=>{
+  let time=0;
+  const board=signalBoard(()=>time);
+  board.publish('cell','s',{kind:'pointer',version:1,x:0,y:0});
+  assert.equal(board.read('cell',1).length,1);
+  time=4001;assert.equal(board.read('cell',1).length,0);
+});

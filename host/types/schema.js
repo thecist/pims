@@ -14,6 +14,30 @@ function checker() {
   });
   // Ajv resolves anchor references but strict mode needs the keyword declared.
   ajv.addKeyword({keyword: '$anchor', schemaType: 'string'});
+  // An annotation only. The installed type counts the resulting value with
+  // its pinned segmenter, including joins across the edited boundaries.
+  const lengthKey = 'x-pims-graphemeLength';
+  ajv.addKeyword({keyword:lengthKey, type:'string', schemaType:'object'});
+  function visibleBounds(bounds) {
+    return bounds && bounds.unicode === '17.0.0' && Object.keys(bounds).length === 3 &&
+      Number.isSafeInteger(bounds.minimum) && bounds.minimum >= 0 &&
+      Number.isSafeInteger(bounds.maximum) && bounds.maximum >= bounds.minimum;
+  }
+  // The type owns the unit and may name a measurement unknown to this host.
+  // Bounds alone are useful even when neither optional string is supplied.
+  ajv.addKeyword({keyword:'x-pims-length',schemaType:'object'});
+  function lengthBounds(rule) {
+    if (!rule || typeof rule!=='object' || Array.isArray(rule) ||
+        !(Object.hasOwn(rule,'minimum') || Object.hasOwn(rule,'maximum'))) return false;
+    for (const [key,value] of Object.entries(rule)) {
+      if (key==='minimum' || key==='maximum') {
+        if (!Number.isSafeInteger(value) || value<0) return false;
+      } else if (key==='unit' || key==='measurement') {
+        if (typeof value!=='string' || !value.trim() || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(value)) return false;
+      } else return false;
+    }
+    return (rule.minimum??0)<=(rule.maximum??Number.MAX_SAFE_INTEGER);
+  }
   // Initialize the built-in metaschemas before timing any untrusted input.
   ajv.compile({$schema: 'https://json-schema.org/draft/2020-12/schema', type: 'null'});
   const cache = new Map();
@@ -27,6 +51,12 @@ function checker() {
       if (part.$schema !== undefined && part.$schema !== root.$schema) return false;
       for (const [key, value] of Object.entries(part)) {
         switch (key) {
+          case 'x-pims-length':
+            if (Object.hasOwn(part,lengthKey) || !lengthBounds(value)) return false;
+            break;
+          case lengthKey:
+            if (part.type !== 'string' || !visibleBounds(value)) return false;
+            break;
           case '$async': return false;
           case '$ref': case '$dynamicRef': refs.push(value); break;
           case '$anchor': case '$dynamicAnchor': anchors.add(value); break;

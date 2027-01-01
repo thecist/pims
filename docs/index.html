@@ -223,6 +223,37 @@ if (inventory) {
         version histories, proposals and decisions move together in <code>pims.workspace.v3</code>.
         Attribution never grants authority. The destination owner shares explicitly.
       </p>
+      <h2 id="registered">Configured actions</h2>
+      <p>Owners use <code>configure:action</code> to install a function at
+        <code>POST /v1/actions</code> and register named uses under a table’s
+        <code>/registrations</code>. Grant <code>run:action:&lt;registrationId&gt;</code>
+        through the normal independent sharing review. This does not grant table access.</p>
+      <p>Omit <code>approval</code> during registration to follow the current field rules.
+        The owner may instead set <code>{"approval":{"automatic":["Apply","Return"]}}</code>,
+        choosing any combination of Apply, Partial and Return. An empty list requires manual review.
+        A type that selects no outcome always needs a reviewer for that submission.</p>
+      <p>A package declaring <code>["propose:cell","preview:cell"]</code> can inspect
+        <code>change.canAutoApprove</code> in its synchronous <code>decide</code> export.
+        The host evaluates up to four alternatives and checks the final input again.
+        Only the submitted operation enters history.</p>
+      <p>With the <code>run:action</code> session scope, discover your inputs with
+        <code>GET /v1/registrations</code>. Send a new UUID and exactly those inputs
+        to <code>POST /v1/registrations/{registrationId}/run</code>. Use the same UUID
+        and inputs for retries. An accepted receipt confirms submission only.</p>
+      <pre>{"invocationId":"618c4a12-918b-47ab-a7d0-706b6449df02","inputs":{"minutes":5}}</pre>
+      <h2 id="live">Events and signals</h2>
+      <p>For push, discover available methods at <code>GET /v1/tables/{tableId}/delivery-methods</code>.
+        Save a method ID, optional field ID and matching destination through
+        <code>POST /v1/tables/{tableId}/subscriptions</code>. Subscriptions survive sign-out.
+        The owner approves a separate worker for one method. PIMS checks current read access
+        before releasing a cell reference and committed version.</p>
+      <p>Follow <code>GET /v1/tables/{tableId}/changes?after=0</code> with a separate
+        cursor per consumer. A <code>cell</code> event points to a committed version.
+        Use <code>GET</code> or <code>POST</code> on a cell’s <code>/signals</code> path
+        to see or share a short-lived position on its saved version. Other readers
+        can see these markers. Never include names, text or drafts.</p>
+      <pre>{"kind":"caret","version":1,"unit":"utf16","offset":3}
+{"kind":"pointer","version":1,"x":0.25,"y":0.6}</pre>
       <h2 id="endpoints">Endpoints</h2>
       <div id="routes"><a href="/openapi.json">Read the machine-readable contract</a></div>
       <h2 id="types">Data types</h2>

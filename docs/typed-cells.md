@@ -35,6 +35,8 @@ Use [Cognito managed login](cognito.md) for the interactive walkthrough. Grant a
 2. Install the desired signed packages with their independent pins and configure the fingerprint as described in the [host guide](../host/README.md#install-and-recover-data-types). The development tests use temporary signing identities. Include all packages needed by existing fields.
 3. Start the host. Startup checks every API 2 binding in the configured workspace against the installation. A missing pin or rejected configuration prevents startup.
 
+See [input standards](input-standards.md) for optional versioned operations, local discovery, signed definitions and offline installation.
+
 ## Bind a field
 
 With a session carrying `read:view`, GET `/v1/types` for the installed releases and their settings schemas. Choose a package with `apiVersion` equal to `2.0.0`. Copy exactly its `id`, `version`, `digest` and `manifestDigest` into `pin`. POST `{pin, settings}` to `/v1/types/describe` for the configured value schema. The type validates actual values in the host runtime.
@@ -61,6 +63,14 @@ The workspace owner can POST this shape to `/v1/tables/{tableId}/fields` with `w
 Every field requires an explicit binding. Startup and import check the complete binding, including the exact installed release and its settings, even on a table with no rows. Omitting it fails without creating a field. Renaming a field leaves its binding intact. A required field can only be added before any rows exist.
 
 Row creation accepts a map of field IDs to JSON values. A missing key means absent. A present key with JSON `null` is valid only if the type accepts it. Required cells must be present and valid. A supplied value starts at v1, an absent cell at v0. To change a saved row, submit a proposal for the affected cell. A proposal only affects that cell.
+
+## Edit an existing field
+
+As the owner with a write session, GET the table. Send a PUT to `/v1/tables/{tableId}/fields/{fieldId}/settings` with the field’s complete current `typeRef` in `expected` and the proposed `settings`, `required` and `approval` alongside it. Include every setting you want to retain. The response contains the updated field. The installed release stays fixed.
+
+A stale precondition, an incompatible saved value or a change to the meaning of an open proposal returns 409 without a write. Fetch the table again before retrying. An approval policy change applies to future submissions. Pending revisions still need a decision. Earlier versions, submissions and decisions keep the settings in effect at the time. A successful change emits a field event. Identical settings produce no event.
+
+GET `/v1/tables/{tableId}/review` with the same authorization to find cells with proposal history. Each entry in `cells` has `rowId`, `fieldId`, `total` and `pending`. Fetch the indicated cell for its revisions and available actions.
 
 ## Submit and review
 

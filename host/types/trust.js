@@ -11,7 +11,7 @@ export function encode(value) {
   }));
 }
 
-function decodeKey(encoded) {
+export function decodeKey(encoded) {
   const key = createPublicKey({ key: Buffer.from(encoded, 'base64'), type: 'spki', format: 'der' });
   if (key.asymmetricKeyType !== 'ed25519' ||
       key.export({ type: 'spki', format: 'der' }).toString('base64') !== encoded) {

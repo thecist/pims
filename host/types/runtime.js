@@ -33,8 +33,9 @@ export function createDriver(engine, digest, { posix, Buffer, DefaultIntrinsics,
     return result.value;
   }
 
-  function run(modules, entry, operation, args) {
-    if (operation !== 'inspect' && !operations.includes(operation)) {
+  function run(modules, entry, operation, args, rejectionProbe = false, rejections) {
+    // Optional display metadata never joins the six mandatory methods.
+    if (operation !== 'inspect' && operation !== 'measureLength' && !operations.includes(operation)) {
       throw new Error('Unsupported type operation.');
     }
     const input = JSON.stringify(args);
@@ -55,16 +56,44 @@ export function createDriver(engine, digest, { posix, Buffer, DefaultIntrinsics,
       const call = operation === 'inspect'
         ? 'machine.settingsSchema'
         : 'machine[' + JSON.stringify(operation) + '](...JSON.parse(' + JSON.stringify(input) + '))';
+      // The rejection travels separately from the returned edit. Never
+      // stringify arbitrary exceptions or send VM diagnostics to a client.
+      const declared = rejections === 'pims.rejection.v1' &&
+        (operation === 'interpret' || (operation === 'validate' && args[2] === true));
+      const execute = declared ? [
+        'let output, rejection;',
+        'try { output = ' + call + '; } catch (e) {',
+        '  if (!e || Object.getPrototypeOf(e) !== Object.prototype ||',
+        '      Object.keys(e).length !== 2 || !Object.hasOwn(e,"kind") || !Object.hasOwn(e,"message") ||',
+        '      e.kind !== "pims.rejection.v1" || typeof e.message !== "string") throw Error();',
+        '  rejection = e.message;',
+        '}',
+        'export { rejection };'
+      ] : [rejectionProbe
+        ? 'const output = (() => { try { ' + call + '; return false; } catch { return true; } })();'
+        : 'const output = ' + call + ';'];
       const code = [
         'import machine from ' + JSON.stringify(entry) + ';',
         'for (const method of ' + JSON.stringify(operations) + ') {',
         '  if (typeof machine[method] !== "function") throw Error("Missing operation");',
         '}',
-        'const output = ' + call + ';',
+        ...execute,
         'if (typeof output?.then === "function") throw Error("Synchronous types only");',
         'export default JSON.stringify(output);'
       ].join('\n');
       const module = scope.manage(evaluate(context, code, 'module'));
+      if (declared) {
+        const reason = scope.manage(context.getProp(module, 'rejection'));
+        if (context.typeof(reason) === 'string') {
+          const message = context.getString(reason);
+          if (!message.trim() || message.length > 256 || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(message)) {
+            throw new Error('Invalid type rejection.');
+          }
+          if (rejectionProbe) return true;
+          throw Object.assign(new Error(message), {code:'type_rejected'});
+        }
+        if (rejectionProbe) return false;
+      }
       const result = scope.manage(context.getProp(module, 'default'));
       if (context.typeof(result) !== 'string') throw new Error('Expected a JSON type result.');
       const json = context.getString(result);

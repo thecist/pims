@@ -1,13 +1,16 @@
+import { trustedIssuers, trustedPairs } from './config.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { hasScope } from './auth.js';
+import { tableRights, canRead } from './access.js';
 import { conflict, forbidden, hidden, invalid, unauthenticated } from './errors.js';
 import { defaultView } from './model.js';
 import { describeBinding, validateRow } from './types/fields.js';
 import { initializeRow, record } from './cells.js';
 import { uuid, cellValues, tableIds } from './ids.js';
 import { exportHistory, importHistory, manifestFormat } from './portable.js';
+import { exportActions, restoreActions } from './actions/registry.js';
 
 const ddl = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
@@ -17,18 +20,8 @@ const owner = '(w.id = $1 AND w.owner_issuer = $2 AND w.owner_subject = $3)';
 const visibility = `SELECT t.id, t.name, CASE WHEN ${owner} THEN 'owner'
     WHEN rights.can_write AND $6 THEN 'write' ELSE 'read' END AS access
   FROM pims_tables t JOIN pims_workspaces w ON w.id = t.workspace_id
-  CROSS JOIN LATERAL (
-    SELECT bool_or(g.effect='allow') AS can_read,
-           bool_or(g.effect='deny' AND g.permission='read:view') AS deny_read,
-           bool_and(g.effect='allow') FILTER (WHERE g.permission='write:view') AS can_write
-    FROM pims_grants g
-    WHERE (g.table_id=t.id OR g.workspace_id=w.id) AND g.issuer=$2
-      AND (g.expires_at IS NULL OR g.expires_at > statement_timestamp())
-      AND (g.subject=$3 OR g.group_id IN (
-        SELECT m.group_id FROM pims_group_members m JOIN pims_groups a ON a.id=m.group_id
-        WHERE a.workspace_id=w.id AND m.issuer=$2 AND m.subject=$3))
-  ) rights
-  WHERE (${owner} OR (rights.can_read AND NOT rights.deny_read))
+  ${tableRights('$2','$3')}
+  WHERE (${owner} OR ${canRead})
     AND ($4::uuid IS NULL OR t.id=$4)
     AND ($5::uuid IS NULL OR EXISTS (SELECT FROM pims_views v WHERE v.id=$5 AND v.table_id=t.id))`;
 
@@ -108,7 +101,11 @@ export class PostgresStore {
       throw invalid('Supply a verified owner subject of 1–255 characters.');
     if (!name?.trim() || name.length > 160)
       throw invalid('Supply a workspace name of 1–160 characters.');
-    const { workspaceId, identity } = this.config;
+    const { workspaceId, ownerIssuer } = this.config;
+    const entries = trustedIssuers(this.config);
+    const identity = entries.find(entry => entry.issuer === ownerIssuer) ??
+      (ownerIssuer === undefined && entries.length === 1 ? entries[0] : undefined);
+    if (!identity) throw invalid('Set ownerIssuer to the verified owner’s configured issuer.');
     await this.transaction(async (db) => {
       await db.query('SELECT pg_advisory_xact_lock(1758386301)');
       await db.query(ddl);
@@ -128,7 +125,7 @@ export class PostgresStore {
 
   async checkVersion(db) {
     const { rows } = await db.query('SELECT version FROM pims_format WHERE singleton');
-    if (rows[0]?.version !== 5) throw new Error('Unsupported PIMS storage format.');
+    if (rows[0]?.version !== 8) throw new Error('Unsupported PIMS storage format.');
   }
 
   async ready() {
@@ -145,7 +142,9 @@ export class PostgresStore {
   }
 
   async newSession({ digest, issuer, subject, scopes, tableId, viewId, expires }) {
-    const { workspaceId, identity } = this.config;
+    const { workspaceId } = this.config;
+    const identity = trustedIssuers(this.config).find(entry => entry.issuer === issuer);
+    if (!identity) throw unauthenticated();
     await this.transaction(async (db) => {
       await db.query('DELETE FROM pims_sessions WHERE expires_at <= now()');
       await db.query(
@@ -157,25 +156,25 @@ export class PostgresStore {
     });
   }
 
-  async session(digest) {
-    const { workspaceId, identity } = this.config;
-    const result = await this.pool.query(
+  async session(digest, db = this.pool) {
+    const { workspaceId } = this.config;
+    const result = await db.query(
       `SELECT digest, issuer, subject, scopes, table_id AS "tableId", view_id AS "viewId",
         expires_at AS "expiresAt", statement_timestamp() AS "checkedAt"
-      FROM pims_sessions WHERE digest=$1 AND workspace_id=$2 AND issuer=$3 AND audience=$4
+      FROM pims_sessions WHERE digest=$1 AND workspace_id=$2 AND (issuer,audience) IN (SELECT * FROM unnest($3::text[], $4::text[]))
       AND expires_at > clock_timestamp()`,
-      [digest, workspaceId, identity.issuer, identity.audience]
+      [digest, workspaceId, ...trustedPairs(this.config)]
     );
     return result.rows[0];
   }
 
   async endSession(digest) {
-    const { workspaceId, identity } = this.config;
+    const { workspaceId } = this.config;
     const result = await this.pool.query(
       `DELETE FROM pims_sessions
-       WHERE digest=$1 AND workspace_id=$2 AND issuer=$3 AND audience=$4
+       WHERE digest=$1 AND workspace_id=$2 AND (issuer,audience) IN (SELECT * FROM unnest($3::text[], $4::text[]))
        AND expires_at > clock_timestamp()`,
-      [digest, workspaceId, identity.issuer, identity.audience]
+      [digest, workspaceId, ...trustedPairs(this.config)]
     );
     if (!result.rowCount) throw unauthenticated();
   }
@@ -345,7 +344,7 @@ export class PostgresStore {
         table.rows = await rows(db, table.id);
         await exportHistory(db,table);
       }
-      return { format: manifestFormat, workspace, tables };
+      return { format: manifestFormat, workspace, tables, ...await exportActions(db,workspace.id,tables) };
     }, ' ISOLATION LEVEL REPEATABLE READ READ ONLY');
   }
 
@@ -359,7 +358,8 @@ export class PostgresStore {
       const existing = await db.query('SELECT 1 FROM pims_tables WHERE workspace_id=$1 LIMIT 1', [
         workspace.id
       ]);
-      if (existing.rowCount) throw conflict('Import requires an empty target workspace.');
+      if (existing.rowCount || (await db.query('SELECT 1 FROM pims_action_packages WHERE workspace_id=$1 LIMIT 1',[workspace.id])).rowCount)
+        throw conflict('Import requires an empty target workspace.');
       await db.query('UPDATE pims_workspaces SET name=$2 WHERE id=$1', [
         workspace.id,
         manifest.workspace.name
@@ -386,6 +386,7 @@ export class PostgresStore {
         }
         await importHistory(db,this.types,t);
       }
+      await restoreActions(db,workspace.id,manifest);
       return { tables: manifest.tables.length };
     });
   }

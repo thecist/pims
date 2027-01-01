@@ -18,7 +18,8 @@ const config = {
   listen: { host: '0.0.0.0', port: 8080 },
   databaseUrlEnv: 'PIMS_DATABASE_URL',
   workspaceId: randomUUID(),
-  identity: { issuer, jwksUrl: issuer + '/.well-known/jwks.json', audience: client, tokenUse: 'id' }
+  ownerIssuer: issuer,
+  issuers: [{ issuer, jwksUrl: issuer + '/.well-known/jwks.json', audience: client, tokenUse: 'id' }]
 };
 writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', { flag: 'wx' });
 writeFileSync(envPath,

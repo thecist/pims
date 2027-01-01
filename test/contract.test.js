@@ -15,6 +15,7 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
   t.after(() => app.close());
   const docs = await app.inject('/docs');
   assert.match(docs.body, /Sign in and read Inventory/);
+  assert.match(docs.body,/change\.canAutoApprove/);
   assert.match(docs.body, /href="#type-TokenRequest"/);
   assert.match(docs.body, /href="#type-TokenResponse"/);
   const spec = (await app.inject('/openapi.json')).json();
@@ -28,6 +29,19 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
   assert.ok(token.requestBody.content['application/x-www-form-urlencoded']);
   assert.equal(spec.paths['/v1/tables/{tableId}/rows/{rowId}']?.patch, undefined);
   assert.ok(spec.components.schemas.Manifest);
+  const postSchema=path=>spec.paths[path].post.requestBody.content['application/json'].schema;
+  const reg=postSchema('/v1/tables/{tableId}/registrations');
+  for(const branch of reg.oneOf){
+    assert.equal(branch.required.includes('approval'),false);
+    assert.deepEqual(branch.properties.approval.properties.automatic.items.enum,['Apply','Partial','Return']);
+  }
+  assert.equal('approval' in postSchema('/v1/registrations/{registrationId}/run').properties,false);
+  for(const shape of spec.components.schemas.Proposal.oneOf){
+    assert.equal('approval' in shape.properties,false);
+    assert.equal(shape.additionalProperties,false);
+  }
+  assert.deepEqual(postSchema('/v1/actions').properties.capabilities.enum,
+    [['propose:cell'],['propose:cell','preview:cell']]);
   const field = spec.paths['/v1/tables/{tableId}/fields'].post
     .requestBody.content['application/json'].schema;
   assert.deepEqual(field.required,['name','binding'],'FIELD-02 requires an explicit field binding');
@@ -41,7 +55,14 @@ test('public docs and checked-in OpenAPI agree with the running host', async (t)
   assert.equal(decision.properties.target,undefined);
   assert.deepEqual(decision.properties.action.enum,
     ['approve','choose','keep','acceptProposed','return','reject','withdraw']);
-  assert.deepEqual(spec.components.schemas.Grant.properties.permission.enum,['read:view','write:view']);
+  const rights=spec.components.schemas.Grant.properties.permission.anyOf;
+  assert.deepEqual(rights[0].enum,['read:view','write:view']);
+  assert.match('run:action:11111111-1111-4111-8111-111111111111',new RegExp(rights[1].pattern));
+  assert.doesNotMatch('run:action:*',new RegExp(rights[1].pattern));
+  assert.doesNotMatch('deliver:method:*',new RegExp(rights[2].pattern));
+  assert.match('deliver:method:11111111-1111-4111-8111-111111111111',new RegExp(rights[2].pattern));
+  assert.ok(spec.paths['/v1/tables/{tableId}/subscriptions'].post);
+  assert.ok(spec.paths['/v1/delivery-methods/{methodId}/deliveries/{deliveryId}/open'].post);
   assert.deepEqual(spec.components.schemas.Grant.properties.effect.enum,['allow','deny']);
   for (const path of ['/v1/workspace','/v1/views/{viewId}','/v1/tables/{tableId}']) {
     assert.deepEqual(Object.keys(spec.paths[path+'/grants']),['get']);

@@ -7,6 +7,8 @@ A table is a view. A renderer can label its controls **Can read** and **Can edit
 | `read:view` | List and read that view, its rows, committed history and the caller's own proposals | Hide the view and block reads and edits |
 | `write:view` | Includes reading. Add rows with initial values, propose cell changes and withdraw own pending submissions | Block editing. Reading remains possible if allowed |
 
+For [saved subscriptions and delivery](delivery.md), a reader needs a session with `subscribe:view` and read access. An owner registers each method with `configure:delivery`. Authorize one separate worker subject by signing the exact `deliver:method:<methodId>` rule on this view. A worker requests `deliver:job` alone. The delivery grant confers no table access. A current read denial or matching method denial blocks the worker. Group membership may apply a denial. Only individual workers receive allows.
+
 Field policies determine automatic acceptance. Owners keep manual review, creating views and changing fields. They retain access to their own workspace. Deletion remains unavailable. `manage:grants` permits the owner to start a sharing request. Every change still requires independent approval.
 
 ## How the host decides

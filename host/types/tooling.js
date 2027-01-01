@@ -2,6 +2,7 @@
 import { loadTypes } from './registry.js';
 import { sha256 } from './trust.js';
 export { createDriver } from './runtime.js';
+export { inspectStandards, checkStandards } from './standards.js';
 export { loadTypes };
 export const version = 1;
 

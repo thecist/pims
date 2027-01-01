@@ -1,0 +1,17 @@
+{
+  "name": "ReviewTime",
+  "version": "1.0.0",
+  "capabilities": [
+    "propose:cell",
+    "preview:cell"
+  ],
+  "operation": "adjust",
+  "inputs": {
+    "minutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60
+    }
+  },
+  "source": "export default function run({minutes}) { return {kind:'adjust', milliseconds:minutes * 60000} }\nexport function decide(change, {minutes}) {\n  if (minutes > 30 || !change.canAutoApprove || change.selected?.kind !== 'Apply') return change.submitForReview();\n  return change.submit();\n}"
+}

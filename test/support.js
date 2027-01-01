@@ -82,9 +82,8 @@ export function demoDatabase() {
 // login or a service that can issue tokens for arbitrary subjects.
 const signFor = new WeakMap();
 const approvalKeys = new WeakMap();
-async function testIdentity(t) {
+export async function testIdentity(t, kid = randomUUID()) {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
-  const kid = randomUUID();
   const jwks = JSON.stringify({ keys: [{ ...await exportJWK(publicKey), kid, alg: 'RS256' }] });
   const server = createServer((req, res) => {
     if (req.method !== 'GET' || req.url !== '/keys') return res.writeHead(404).end();
@@ -95,16 +94,17 @@ async function testIdentity(t) {
     server.listen(0, '127.0.0.1', resolve);
   });
   t.after(() => server.close());
-  const identity = { issuer: 'https://identity.example.test/' + kid, audience: 'test-client',
+  const identity = { issuer: 'https://identity.example.test/' + randomUUID(), audience: 'test-client',
     tokenUse: 'id', jwksUrl: 'http://127.0.0.1:' + server.address().port + '/keys' };
-  const sign = subject => new SignJWT({ token_use: 'id' })
+  const sign = (subject, issuer = identity.issuer, audience = identity.audience, use = 'id') =>
+    new SignJWT({ token_use: use })
     .setProtectedHeader({ alg: 'RS256', kid })
-    .setSubject(subject).setIssuer(identity.issuer).setAudience(identity.audience)
+    .setSubject(subject).setIssuer(issuer).setAudience(audience)
     .setIssuedAt().setExpirationTime('5m').sign(privateKey);
   return { identity, sign };
 }
 
-export async function isolatedStore(t) {
+export async function isolatedStore(t, configure = () => {}) {
   const { identity, sign } = await testIdentity(t);
   const approvalKey = await generateKeyPair('EdDSA');
   const approval = { origin:'https://approval.example.test', hostOrigin:'https://host.example.test',
@@ -134,6 +134,7 @@ export async function isolatedStore(t) {
     config.identity = identity;
     config.databaseUrl = url.href;
     config.approval = settings;
+    configure(config);
     const store = new PostgresStore(config, types);
     const app = await buildApp(config, store, types);
     signFor.set(app, sign);
