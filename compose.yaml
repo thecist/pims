@@ -9,7 +9,11 @@ x-host: &host
     PIMS_TYPES_FINGERPRINT: ${PIMS_TYPES_FINGERPRINT:-}
     PIMS_DATABASE_URL: postgresql://pims:${PIMS_DEMO_DB_PASSWORD:?Run npm run demo:init first}@db:5432/pims
   volumes:
-    - ./config/demo.json:/etc/pims/config.json:ro
+    - type: bind
+      source: ${PIMS_HOST_CONFIG:-./config/local.cognito.json}
+      target: /etc/pims/config.json
+      read_only: true
+      bind: { create_host_path: false }
     - type: bind
       source: ${PIMS_TYPES_DIR:-./config/no-types}
       target: /etc/pims/types
@@ -32,20 +36,14 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
-  issuer:
-    build: { context: ., target: issuer }
-    environment: { DEMO_BIND: "0.0.0.0" }
-    ports:
-      - "127.0.0.1:4100:4100"
   bootstrap:
     <<: *host
     depends_on: { db: { condition: service_healthy } }
-    command: ["node", "host/bootstrap.js", "owner", "My workspace"]
+    command: ["node", "host/bootstrap.js", "${PIMS_OWNER_SUB:-}", "My workspace"]
   host:
     <<: *host
     depends_on:
       bootstrap: { condition: service_completed_successfully }
-      issuer: { condition: service_started }
     ports:
       - "127.0.0.1:8080:8080"
     healthcheck:

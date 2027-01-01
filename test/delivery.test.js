@@ -18,6 +18,19 @@ const method={name:'Office notices',description:'POST committed cell references 
     properties:{endpoint:{type:'string',enum:['Office','Lab']}}}};
 const scope='read:view write:view manage:grants configure:delivery subscribe:view';
 const grant=(subject,permission,effect='allow')=>({action:'grant',grants:[{subject,permission,effect,expiresAt:null}]});
+import {expireAfterAuthentication} from './support.js';
+
+test('AUTH-03 DELIVERY-03 a claim finishes after session expiry, the next request is denied',async t=>{
+  const {allow,subscribe,change,claim,store,count,base,worker,post}=await setup(t);
+  await allow();
+  await subscribe();
+  await change();
+  expireAfterAuthentication(t,store);
+  assert.ok((await claim()).deliveryId);
+  await post(base+'/claim',worker,{},401);
+  assert.equal(await count(),1);
+});
+
 async function setup(t,configure){
   const start=await isolatedStore(t,configure),workspace=randomUUID(),{types}=readings();
   const {app,store}=await start(workspace,'owner',types);

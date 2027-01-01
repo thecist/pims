@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
 import {uuid} from '../ids.js';
-import {invalid,forbidden,hidden,conflict,ApiError,unauthenticated} from '../errors.js';
+import {invalid,forbidden,hidden,conflict,ApiError} from '../errors.js';
 import {actionTarget,proposeAction} from '../cells.js';
 import {object,keys,identifier,text,requireShape,digest,validatePackage,inputSchema,checkInputs,runFunction,runRegistered} from './runtime.js';
 
@@ -136,8 +136,8 @@ export function invoke(store,types,session,id,request){
     const tableId=found.table_id;
     await db.query('SELECT id FROM pims_workspaces WHERE id=$1 FOR SHARE',[store.config.workspaceId]);
     await db.query('SELECT id FROM pims_tables WHERE id=$1 FOR UPDATE',[tableId]);
-    // A queued invocation may outlive its session while waiting for a lock.
-    if(!await store.session(session.digest,db))throw unauthenticated();
+    // Re-evaluate the current grant under lock. The completed request has
+    // already passed its one session and scope check.
     const [registration]=await permitted(db,store,session,id);
     if(!registration || registration.table_id!==tableId)throw hidden();
     const {name,config,package:pkg}=registration;

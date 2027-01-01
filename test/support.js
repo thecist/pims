@@ -104,8 +104,8 @@ export async function testIdentity(t, kid = randomUUID()) {
   return { identity, sign };
 }
 
-export async function isolatedStore(t, configure = () => {}) {
-  const { identity, sign } = await testIdentity(t);
+export async function isolatedStore(t, configure = () => {}, provider) {
+  const { identity, sign } = provider ?? await testIdentity(t);
   const approvalKey = await generateKeyPair('EdDSA');
   const approval = { origin:'https://approval.example.test', hostOrigin:'https://host.example.test',
     publicKey:await exportJWK(approvalKey.publicKey) };
@@ -129,7 +129,7 @@ export async function isolatedStore(t, configure = () => {}) {
     }
   });
   return async (workspaceId, owner, types, settings = approval) => {
-    const config = JSON.parse(readFileSync(new URL('../config/demo.json', import.meta.url)));
+    const config = JSON.parse(readFileSync(new URL('./config.json', import.meta.url)));
     config.workspaceId = workspaceId;
     config.identity = identity;
     config.databaseUrl = url.href;
@@ -164,6 +164,17 @@ export async function request(app, method, url, token, payload, expected = 200) 
   );
   return res.statusCode === 204 ? null : res.json();
 }
+// Expire the checked session before the handler enters its transaction.
+export function expireAfterAuthentication(t,store) {
+  const check=store.session.bind(store);
+  t.mock.method(store,'session',async digest=>{
+    const principal=await check(digest);
+    assert.ok(principal);
+    await store.pool.query('UPDATE pims_sessions SET expires_at=clock_timestamp() WHERE digest=$1',[digest]);
+    return principal;
+  },{times:1});
+}
+
 export async function session(app, subject, scope, resource) {
   const body = new URLSearchParams(tokenBody(await signFor.get(app)(subject), scope, resource));
   const result = await app.inject({

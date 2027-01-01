@@ -25,12 +25,12 @@ Install Node.js 24 and Docker with Compose. Run these commands from the reposito
 ```sh
 npm ci
 npm run demo:init
-docker compose up --build -d --wait
+docker compose up -d --wait db
 ```
 
 Compose uses pinned image digests and the host installs its locked npm dependencies. The initializer generates a random database password in the ignored `.env` file and preserves it on later runs. The local stack binds its published ports to loopback. PostgreSQL has its own service and named volume. The host container holds no durable state.
 
-The default Compose project is an isolated test fixture. Keep it separate from any workspace that trusts a configured identity provider. The PostgreSQL tests can also run independently with `PIMS_TEST_DATABASE_URL` and use temporary signing keys in the test process.
+The database alone is sufficient for automated compatibility checks. Tests can also use `PIMS_TEST_DATABASE_URL` and temporary signing keys in the test process. For interactive use, follow the [Cognito guide](docs/cognito.md). To run the base host and gateway below, first set `PIMS_HOST_CONFIG` to a private host configuration for your provider and `PIMS_OWNER_SUB` to its verified owner subject. Use a separate volume and workspace for each identity configuration. Never repurpose a legacy test volume for interactive login.
 
 The [host API guide](http://127.0.0.1:8080/docs) includes a complete token exchange and Inventory read. The host serves [OpenAPI JSON](http://127.0.0.1:8080/openapi.json) from the same route definitions used for validation. A [versioned copy](docs/openapi.json) ships with the source.
 

@@ -13,7 +13,7 @@ export function openLedger(file,origin,table,subscriber){
   assert(url.origin===origin && (url.protocol==='https:' || (url.protocol==='http:' &&
     ['127.0.0.1','localhost','[::1]'].includes(url.hostname))) && uuid(table) &&
     typeof subscriber==='string' && subscriber.trim().length>0);
-  const stream=JSON.stringify([origin,table,subscriber]);
+  table=table.toLowerCase();
   const db=new DatabaseSync(file);
   db.exec(`PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS positions (stream TEXT PRIMARY KEY, cursor TEXT NOT NULL);
@@ -21,6 +21,15 @@ export function openLedger(file,origin,table,subscriber){
       PRIMARY KEY(stream,row_id,field_id,version));
     CREATE TABLE IF NOT EXISTS processed (stream TEXT, row_id TEXT, field_id TEXT, version INTEGER,
       PRIMARY KEY(stream,row_id,field_id,version));`);
+  // Preserve an earlier mixed-case stream and its pending invocation IDs.
+  // A subscriber name, unlike a UUID, is case sensitive.
+  const existing=db.prepare(`SELECT stream FROM positions WHERE json_extract(stream,'$[0]')=?
+    AND lower(json_extract(stream,'$[1]'))=? AND json_extract(stream,'$[2]')=?`).all(origin,table,subscriber);
+  if(existing.length>1){
+    db.close();
+    throw Error('Multiple case variants of this subscription exist. Reconcile the ledgers before polling.');
+  }
+  const stream=existing[0]?.stream??JSON.stringify([origin,table,subscriber]);
   db.prepare("INSERT OR IGNORE INTO positions VALUES(?,'0')").run(stream);
   const after=()=>db.prepare('SELECT cursor FROM positions WHERE stream=?').get(stream).cursor;
   return {
@@ -30,7 +39,7 @@ export function openLedger(file,origin,table,subscriber){
     // Reserve a stable request ID before sending. The process may stop after
     // the remote commit but before we have advanced the local cursor.
     reserve({rowId,fieldId,version}){
-      const key=[stream,rowId,fieldId,version];
+      const key=[stream,rowId.toLowerCase(),fieldId.toLowerCase(),version];
       const query=' WHERE stream=? AND row_id=? AND field_id=? AND version=?';
       if(db.prepare('SELECT 1 FROM processed'+query).get(...key))return;
       db.prepare('INSERT OR IGNORE INTO deliveries VALUES(?,?,?,?,?)').run(...key,randomUUID());
@@ -42,7 +51,7 @@ export function openLedger(file,origin,table,subscriber){
         // Another instance may already have completed this page.
         if(after()!==expected){db.exec('ROLLBACK');return false;}
         const add=db.prepare('INSERT OR IGNORE INTO processed VALUES(?,?,?,?)');
-        for(const event of events)add.run(stream,event.rowId,event.fieldId,event.version);
+        for(const event of events)add.run(stream,event.rowId.toLowerCase(),event.fieldId.toLowerCase(),event.version);
         db.prepare('UPDATE positions SET cursor=? WHERE stream=?').run(next,stream);
         db.exec('COMMIT');
         return true;
@@ -56,9 +65,12 @@ export function openLedger(file,origin,table,subscriber){
 // trigger the registration. Keep the target distinct from the source.
 export function actionHook({rowId,fieldId,registrationId,inputs},api){
   assert(uuid(rowId) && uuid(fieldId) && uuid(registrationId));
+  rowId=rowId.toLowerCase();
+  fieldId=fieldId.toLowerCase();
+  registrationId=registrationId.toLowerCase();
   const fixed=structuredClone(inputs);
   return async(event,invocationId)=>{
-    if(event.rowId!==rowId || event.fieldId!==fieldId)return;
+    if(event.rowId.toLowerCase()!==rowId || event.fieldId.toLowerCase()!==fieldId)return;
     const result=await api('/v1/registrations/'+registrationId+'/run','POST',{invocationId,inputs:structuredClone(fixed)});
     assert(result.accepted===true && result.invocationId===invocationId);
   };
@@ -79,7 +91,7 @@ export async function consume(ledger,get,hook){
     assert(uuid(e.rowId) && uuid(e.fieldId) && Number.isSafeInteger(e.version) && e.version>=1);
     const exact=await get(root+'/rows/'+e.rowId+'/cells/'+e.fieldId+'/versions/'+e.version);
     assert(exact.version===e.version && typeof exact.state?.present==='boolean');
-    effects.push({rowId:e.rowId,fieldId:e.fieldId,version:e.version});
+    effects.push({rowId:e.rowId.toLowerCase(),fieldId:e.fieldId.toLowerCase(),version:e.version});
   }
   assert(last===nextCursor);
   if(hook)for(const event of effects){

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {tableRights,canRead} from './access.js';
 import {trustedIssuers} from './config.js';
-import {conflict,hidden,unauthenticated} from './errors.js';
+import {conflict,hidden} from './errors.js';
 import {uuid} from './ids.js';
 
 // A saved subscription follows the subscriber's live table rights, independently
@@ -48,8 +48,8 @@ async function authority(db,store,session,methodId){
         (SELECT FROM pims_views WHERE id=$4 AND table_id=t.id)) FOR SHARE OF t`,
     [methodId,workspaceId,session.tableId,session.viewId]);
   if(!table)throw hidden();
-  // Recheck after the locks. A revoke or sign-out may have completed while waiting.
-  if(!await store.session(session.digest,db))throw unauthenticated();
+  // Recheck the live delivery grant after waiting, preserving the session
+  // authorization made at request arrival. Opening a lease is a new request.
   const {rows:[grant]}=await db.query(`SELECT allowed.id FROM pims_delivery_methods d
     JOIN pims_tables t ON t.id=d.table_id CROSS JOIN LATERAL
     (${workerGrants} AND g.issuer=$2 AND g.subject=$3) allowed WHERE d.id=$1`,

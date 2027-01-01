@@ -4,8 +4,26 @@ import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {consume,openLedger} from '../worker/events.js';
+import {actionHook,consume,openLedger} from '../worker/events.js';
 import {isolatedStore,session,request,readings,addReadingField,setReading,grantRead,revokeRead} from './support.js';
+
+test('EVENT-01 mixed case resource identifiers preserve the subscription and trigger one action',async t=>{
+  const [table,rowId,fieldId,registrationId]=Array.from({length:4},()=>randomUUID());
+  const ledger=openLedger(':memory:','https://pims.example',table.toUpperCase(),'Subscriber');
+  t.after(()=>ledger.close());
+  const calls=[];
+  const hook=actionHook({rowId:rowId.toUpperCase(),fieldId:fieldId.toUpperCase(),
+    registrationId:registrationId.toUpperCase(),inputs:{}},async(path,method,{invocationId})=>{
+      calls.push(path);
+      return {accepted:true,invocationId};
+    });
+  await consume(ledger,async path=>path.includes('/changes?')?
+    {changes:[{kind:'cell',cursor:'1',rowId,fieldId,version:1}],nextCursor:'1'}:
+    {version:1,state:{present:false}},hook);
+  assert.deepEqual(calls,['/v1/registrations/'+registrationId+'/run']);
+  assert.equal(ledger.table,table);
+  assert.equal(ledger.reserve({rowId:rowId.toUpperCase(),fieldId,version:1}),undefined);
+});
 
 test('EVENT-01 stop, backlog, two consumers, replay, revoked access and no private submission effects',async t=>{
   const {app}=await (await isolatedStore(t))(randomUUID(),'owner',readings().types);

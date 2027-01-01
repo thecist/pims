@@ -7,6 +7,14 @@ import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { buildApp } from '../host/app.js';
 import { exchange, verifier } from '../host/auth.js';
 
+test('AUTH-01 shipped interactive commands and images exclude the test issuer',async()=>{
+  const read = file => readFile(new URL('../'+file,import.meta.url),'utf8');
+  const files = ['package.json','compose.yaml','compose.cognito.yaml','Dockerfile','docs/index.html'];
+  for(const file of files) assert.doesNotMatch(await read(file),
+    /demo:(?:token|issuer)|demo\/(?:issuer|identity|token)\.|:4100|\bissuer:\s*\n\s+(?:profiles|build)|Copy token/i,file);
+  assert.match(await read('compose.yaml'),/PIMS_OWNER_SUB/);
+});
+
 test('public docs and checked-in OpenAPI agree with the running host', async (t) => {
   const app = await buildApp(
     { identity: { jwksUrl: 'https://issuer.example/keys' } },
@@ -107,7 +115,7 @@ test('the session is checked after the complete request body has arrived', async
 });
 
 test('an independent browser renderer can call the API and protected routes still require a bearer', async (t) => {
-  const config = JSON.parse(await readFile(new URL('../config/demo.json', import.meta.url)));
+  const config = JSON.parse(await readFile(new URL('./config.json', import.meta.url)));
   const app = await buildApp(config, {});
   t.after(() => app.close());
   for (const origin of ['http://localhost:4173', 'http://127.0.0.1:4174', 'https://classroom.example']) {
