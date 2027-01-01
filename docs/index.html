@@ -104,21 +104,20 @@ if (inventory) {
       </p>
       <p>
         <code>subject_token</code> is a string containing a signed JWT. Its compact form is
-        <code>header.payload.signature</code>, with each part encoded as base64url. The demo issuer
+        <code>header.payload.signature</code>, with each part encoded as base64url. The configured provider
         signs with RS256 and includes its key ID in <code>kid</code>. These are the payload fields
         used in a local sign-in, shown in TypeScript notation.
       </p>
       <pre><code>type IdentityClaims = {
-  iss: string           // Exact issuer, e.g. "http://127.0.0.1:4100"
-  sub: string           // Identity at that issuer, e.g. "reader"
-  aud: string | string[] // Must include the host audience, locally "pims-local-demo"
+  iss: string           // Exact configured issuer
+  sub: string           // Verified identity at that issuer
+  aud: string | string[] // Must include the configured audience
   exp: number           // Expiry as Unix time in seconds
-  iat?: number          // Issue time in seconds, supplied by the demo issuer
+  iat?: number          // Issue time in seconds, supplied by the provider
 }</code></pre>
       <p>
-        On the local issuer page (port 4100), each click on <strong>Copy token</strong> requests a
-        fresh 15-minute JWT for the selected subject. A copied token keeps its original expiry.
-        Paste it into the renderer or send it to <code>POST /v1/token</code> using JSON or a
+        Sign in through the configured identity provider. The client presents the resulting
+        token to <code>POST /v1/token</code> using JSON or a
         URL-encoded form. See every required and optional field in <a href="#type-TokenRequest">TokenRequest</a>.
       </p>
       <h3>The access token PIMS returns</h3>
@@ -152,7 +151,7 @@ if (inventory) {
           <dt>Browser reports “Failed to fetch”</dt>
           <dd>Check the host address and its <code>/healthz</code> endpoint. For an HTTPS host,
             check that the browser trusts its certificate. In the local demo the renderer uses
-            port 4173, the host uses 8080 (or HTTPS on 8443), and the token issuer uses 4100.</dd>
+            port 4173 and the Cognito overlay exposes the API on 8081 (or HTTPS on 8444).</dd>
           <dt>400 · invalid_grant on POST /v1/token</dt>
           <dd>The host received the request and rejected the identity token. Copy a fresh token from
             the configured issuer and confirm it was issued for this host’s audience.</dd>

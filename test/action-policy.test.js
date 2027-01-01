@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {readings,isolatedStore,session,request,approvedSharing} from './support.js';
+import {readings,isolatedStore,session,request,approvedSharing,testIdentity,expireAfterAuthentication} from './support.js';
 
 const scopes='read:view write:view manage:grants configure:action run:action';
 const all=['Apply','Partial','Return'];
@@ -32,9 +32,9 @@ function fixture(){
   return {binding,types};
 }
 
-async function setup(t){
+async function setup(t,provider){
   const {binding,types}=fixture(),workspace=randomUUID();
-  const {app,store}=await (await isolatedStore(t))(workspace,'owner',types);
+  const {app,store}=await (await isolatedStore(t,undefined,provider))(workspace,'owner',types);
   const owner=await session(app,'owner',scopes),runner=await session(app,'runner',scopes);
   const post=(url,body,status=201,user=owner)=>request(app,'POST',url,user,body,status);
   const get=(url,user=owner,status=200)=>request(app,'GET',url,user,undefined,status);
@@ -61,6 +61,51 @@ async function setup(t){
   const read=()=>get(cell);
   return {app,workspace,store,types,owner,runner,get,post,cell,root,create,base,install,register,grant,path,run,policy,snapshot,read};
 }
+
+test('AUTH-03 ACTION-05 a run finishes after session expiry, the next request is denied',async t=>{
+  const s=await setup(t);
+  const reg=await s.register('Weather',['Apply']);
+  await s.grant(reg);
+  expireAfterAuthentication(t,s.store);
+  await s.run(reg,1,200,randomUUID(),s.runner);
+  const before=await s.snapshot();
+  await s.run(reg,1,401,randomUUID(),s.runner);
+  assert.deepEqual(await s.snapshot(),before);
+});
+
+test('ACTION-09 HISTORY-01 mixed-case action receipts survive restore and retry without duplicate work',async t=>{
+  const identity=await testIdentity(t);
+  const s=await setup(t,identity);
+  const reg=await s.register('Weather',['Apply']);
+  await s.grant(reg);
+  const invocationId=randomUUID();
+  const receipt=await s.run(reg,1,200,invocationId,s.runner);
+  const original=await s.snapshot(), archive=structuredClone(original);
+  const execution=archive.tables[0].rows[0].histories[0].proposals.find(p=>p.execution).execution;
+  execution.invocationId=invocationId.toUpperCase();
+  execution.id=reg.id.toUpperCase();
+  const {app}=await (await isolatedStore(t,undefined,identity))(s.workspace,'owner',s.types);
+  const owner=await session(app,'owner',scopes),runner=await session(app,'runner','run:action');
+  const duplicate=structuredClone(archive);
+  const proposals=duplicate.tables[0].rows[0].histories[0].proposals;
+  const alias=structuredClone(proposals.find(p=>p.execution));
+  alias.execution.invocationId=invocationId;
+  alias.proposalId=randomUUID();
+  proposals.push(alias);
+  const before=await request(app,'GET','/v1/workspace/export',owner);
+  await request(app,'POST','/v1/workspace/import',owner,duplicate,400);
+  assert.deepEqual(await request(app,'GET','/v1/workspace/export',owner),before);
+  await request(app,'POST','/v1/workspace/import',owner,archive,201);
+  const snapshot=()=>request(app,'GET','/v1/workspace/export',owner);
+  assert.deepEqual(await snapshot(),original);
+  const run=status=>request(app,'POST',s.path(reg),runner,{inputs:{value:1},invocationId},status);
+  await run(404);
+  await approvedSharing(app,s.root,owner,{action:'grant',grants:[
+    {subject:'runner',permission:'run:action:'+reg.id,effect:'allow',expiresAt:null}]});
+  const afterGrant=await snapshot();
+  assert.deepEqual(await run(200),receipt);
+  assert.deepEqual(await snapshot(),afterGrant);
+});
 
 test('ACTION-07/05 registration-only authority, live inheritance, run-only privacy and unmodified ordinary writes',async t=>{
   const s=await setup(t);

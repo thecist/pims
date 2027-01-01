@@ -2,18 +2,18 @@
 
 The host serves the PIMS HTTP API. It uses PostgreSQL for durable state and trusts a configured identity provider. Any client that speaks the published API can connect.
 
-For all interactive sign-ins, follow the [Cognito setup guide](../docs/cognito.md). Its Compose overlay runs independently on port 8081. The legacy Compose project below exists for compatibility tests only.
+For interactive sign-in, follow the [Cognito setup guide](../docs/cognito.md). Its Compose overlay runs independently on port 8081.
 
-## Run the original Docker Compose test fixture
+## Run a base host with a configured provider
 
-Install Node.js 24 and Docker with Compose. Start Docker and run these commands from the repository root (the directory containing `compose.yaml`).
+Install Node.js 24 and Docker with Compose. Set `PIMS_HOST_CONFIG` to the approved host configuration and `PIMS_OWNER_SUB` to the verified owner subject. Use a separate workspace and database volume for this provider. Start Docker and run these commands from the repository root.
 
 ```sh
 npm run demo:init
 docker compose up --build -d --wait host
 ```
 
-The initializer creates the local database password in `.env` on the first run and reuses it later. Compose starts PostgreSQL and the demo identity issuer, bootstraps the workspace owner, and starts the host. The renderer runs separately.
+The initializer creates the local database password in `.env` on the first run and reuses it later. Compose starts PostgreSQL, bootstraps the verified workspace owner and starts the host. The renderer runs separately. For isolated automated tests, start just the database with `docker compose up -d --wait db`.
 
 Open the [health endpoint](http://127.0.0.1:8080/healthz) to check startup. The [API guide](http://127.0.0.1:8080/docs) walks through exchanging an identity token and making a request. The [OpenAPI contract](http://127.0.0.1:8080/openapi.json) describes the endpoints.
 

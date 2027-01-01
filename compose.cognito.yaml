@@ -13,8 +13,6 @@ x-cognito: &cognito
 services:
   db:
     ports: !reset []
-  issuer:
-    profiles: [synthetic]
   bootstrap:
     <<: *cognito
     command: ["node", "host/bootstrap.js", "${PIMS_OWNER_SUB:?Set the verified Cognito owner subject}", "PIMS workspace"]
